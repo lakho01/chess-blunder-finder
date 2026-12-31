@@ -1,0 +1,22 @@
+# Chess blunder viewer
+
+Paste a PGN and see your blunders on a board, with what you could have played instead.
+
+- Red or orange arrow: the move you played. Green arrow: the better move.
+- Click the suggested moves to watch the better line on the board.
+- Accuracy score for each player, estimated from the engine's evaluations.
+- Win chance graph, mistake list and full move list.
+- Stockfish runs in the browser, so games aren't sent to a server.
+
+## Run it
+
+Open it on GitHub Pages, or locally:
+
+    python3 -m http.server
+
+Then go to http://localhost:8000. Opening `index.html` directly may stop the engine from starting.
+
+## Licences
+
+`stockfish.js` is [Stockfish.js](https://github.com/nmrugg/stockfish.js), version 10, under the GPL (see `STOCKFISH-LICENSE.txt`).
+`chess.js` is [chess.js](https://github.com/jhlywa/chess.js) 0.13.4 (see `CHESSJS-LICENSE.txt`), with its `export` keywords removed.

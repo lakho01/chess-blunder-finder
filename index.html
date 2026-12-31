@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Chess blunder viewer</title>
+<meta name="claude:search" content="A chess game review tool. It opens on an empty paste box. Paste a PGN and Stockfish checks every move in the browser, then step through on a board with arrows for the move played and the better move, an evaluation bar, a win chance graph, accuracy scores and a list of blunders. Dark petrol look. Similar to a game review or analysis board.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#0d3640;--panel:#14495a;--ink:#fff;--soft:#bfdbe0;--bad:#ff6f5c;--mis:#ffb14a;--ina:#f3e27a;--good:#7df0bd}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);color-scheme:dark;font:16px/1.5 Rubik,system-ui,sans-serif;overflow-x:clip}
+button,select,textarea{font:inherit;color:inherit}
+button,select{min-height:44px;border:0;border-radius:8px;background:var(--panel);padding:8px 14px;cursor:pointer}
+button:hover{background:#1c6076}:focus-visible{outline:3px solid var(--good);outline-offset:2px}
+button.main{background:var(--good);color:#06282f;font-weight:700}
+button[aria-pressed=true]{background:#fff;color:#0d3640;font-weight:500}
+main,header{max-width:1180px;margin:auto;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>header{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;padding-bottom:0}h1{font-size:clamp(20px,3vw,28px);line-height:1.1;margin:0}#meta{color:var(--soft);font-size:14px}</style>
+<header><div><h1 id="names">Chess blunder viewer</h1><div id="meta"></div></div><button class="main" id="open" hidden>Load another game</button></header>
+<style>
+[hidden]{display:none!important}#home{display:grid;gap:24px;align-items:center;max-width:1180px;margin:auto;padding:16px}@media(min-width:680px){#home{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}#home h2{font-size:clamp(28px,4.500vw,44px);line-height:1.08;margin:0 0 10px}#start{width:100%;display:block;border-radius:4px}
+textarea{width:100%;height:190px;background:#062229;border:1px solid #3c7888;border-radius:8px;padding:10px;font-size:16px}progress{width:100%;accent-color:var(--good)}#err{color:var(--ina);min-height:24px}#file{max-width:100%}@media(max-width:679px){#start{order:2}}
+</style>
+<section id="home"><div><h2>Find your blunders</h2><p>Paste a game to see where it went wrong and what you could have played. On Chess.com, open the game, choose Share, then copy the PGN.</p>
+<textarea id="pgn" aria-label="PGN text" placeholder="1. e4 e5 2. Nf3 ..."></textarea>
+<div class="row" style="margin:10px 0"><label for="file">Or open a file</label><input type="file" id="file" accept=".pgn,.txt"></div>
+<div class="row"><label for="depth">Analysis</label><select id="depth"><option value="10">Quick</option><option value="13" selected>Standard</option><option value="16">Deep (slower)</option></select><button class="main" id="go">Find mistakes</button><button id="close" hidden>Cancel</button><button id="last" hidden>Reopen last game</button></div>
+<div id="err" role="status"></div><progress id="prog" aria-label="Analysis progress" max="1" value="0" hidden></progress></div>
+<svg id="start" viewBox="0 0 360 360" role="img" aria-label="Chess board in the starting position"></svg></section>
+<style>
+main{display:grid;gap:20px}@media(min-width:680px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}#wide{grid-column:1/-1}}
+.play{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;max-width:640px}
+#bar{background:#062229;border-radius:4px;position:relative;overflow:hidden}#bar i{position:absolute;inset-inline:0;background:#fff;transition:height .2s}
+#board{width:100%;display:block;border-radius:4px}
+.nav{margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.nav button{padding:8px 4px}.nav .main{grid-column:1/-1}
+#acc{display:grid;gap:8px;margin-bottom:12px}#acc div{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:15px}#acc b{font-size:20px;line-height:1.2}#acc i{grid-column:1/-1;height:8px;border-radius:4px;background:#062229;overflow:hidden}#acc i u{display:block;height:100%;background:var(--good)}
+#say{background:var(--panel);border-radius:10px;padding:16px}#say h2{margin:0 0 6px;font-size:23px;line-height:1.2}#say p{margin:6px 0}
+.tag{display:inline-block;color:#06282f;font-weight:700;border-radius:6px;padding:1px 9px;font-size:15px}
+.line{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.line button{background:#0d3640;padding:4px 11px}.line button.on{background:var(--good);color:#06282f}
+h3{margin:20px 0 8px;font-size:18px}
+#keys{display:grid;gap:6px;max-height:330px;overflow:auto}#keys button{display:flex;gap:10px;text-align:left;align-items:center}#keys b{flex:1}#keys .on{outline:2px solid #fff;outline-offset:-2px}#keys small{font-size:14px;color:var(--soft)}
+</style>
+<main id="review" hidden>
+<section><div class="play"><div id="bar" role="img"><i></i></div><svg id="board" viewBox="0 0 360 360" role="img"></svg></div>
+<div class="nav"><button id="first">Start</button><button id="prev" aria-label="Previous move">◀&#xFE0E; Back</button><button id="next" aria-label="Next move">Next ▶&#xFE0E;</button><button id="flip">Flip</button><button class="main" id="nextbad">Next mistake</button></div></section>
+<section><div class="row" style="margin-bottom:12px"><span>I played</span><button id="w">White</button><button id="b">Black</button></div>
+<div id="acc"></div><div id="say" aria-live="polite"></div><h3 id="kh">Your mistakes</h3><div id="keys"></div></section>
+<style>#graph{width:100%;height:150px;display:block;background:#062229;border-radius:8px;cursor:pointer}#moves{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px}#moves div{display:grid;grid-template-columns:32px 1fr 1fr;align-items:center;color:var(--soft)}#moves button{background:none;text-align:left;padding:4px 8px;color:#fff}#moves button:hover{background:var(--panel)}#moves .on{background:#fff!important;color:#0d3640!important}.key{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--soft);font-size:14px;margin:8px 0}footer{color:var(--soft);font-size:14px;margin-top:24px}a{color:var(--good)}</style>
+<section id="wide"><h3 style="margin-top:0">White's win chance through the game</h3><svg id="graph" role="img" aria-label="White's win chance after each move. Click to jump to a move."></svg>
+<div class="key"><span><b style="color:var(--bad)">●</b> Blunder: win chance drops 20 points or more</span><span><b style="color:var(--mis)">●</b> Mistake: 10 to 19</span><span><b style="color:var(--ina)">●</b> Inaccuracy: 5 to 9</span></div>
+<h3>All moves</h3><div id="moves"></div>
+<footer>Analysis by <a href="https://github.com/nmrugg/stockfish.js">Stockfish.js</a> (GPL), running in your browser. Win chance is estimated from the engine's score, so labels and accuracy can differ from Chess.com. In the first three moves only blunders are marked. Arrow keys also step through moves.</footer></section>
+</main>
+<script src="chess.js"></script>
+<script>{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const NAME={p:'pawn',n:'knight',b:'bishop',r:'rook',q:'queen',k:'king'};
+const COL={Blunder:'var(--bad)','Missed mate':'var(--bad)',Mistake:'var(--mis)',Inaccuracy:'var(--ina)'};
+const BASE='<path d="M11 39h23v-4l-3-4H14l-3 4z"/>';
+const PIECE={
+p:'<circle cx="22.5" cy="14" r="5.5"/><path d="M17 20h11l-2 3c0 4 3 5 4 8H15c1-3 4-4 4-8z"/>',
+r:'<path d="M12 9h5v4h3.500V9h4v4H28V9h5v9l-4 3v10H16V21l-4-3z"/>',
+b:'<circle cx="22.5" cy="8" r="2.500"/><path d="M22.500 11c6 4 8 9 8 12 0 4-3 5-4 8h-8c-1-3-4-4-4-8 0-3 2-8 8-12z"/><path d="M22.500 16v8M19 20h7"/>',
+n:'<path d="M14 31c0-7 8-9 8-14-3 3-6 3-8 6l-4-3c1-5 5-9 8-11l1-4 4 3c8 1 11 10 10 23z"/><circle cx="19.500" cy="13.500" r=".8"/>',
+q:'<path d="M9 13l6 7 2.500-11 5 10 5-10L30 20l6-7-4 18H13z"/><circle cx="9" cy="12" r="2"/><circle cx="17.500" cy="8" r="2"/><circle cx="27.500" cy="8" r="2"/><circle cx="36" cy="12" r="2"/>',
+k:'<path d="M21 2.500h3v3h3.500v3H24V15h-3V8.500h-3.500v-3H21z"/><path d="M22.500 15c5-5 13-2 11 5-1 4-4 7-4 11h-14c0-4-3-7-4-11-2-7 6-10 11-5z"/>'};
+let G=null,ply=0,side='w',flip=false,line=-1,job=0,engine=null;
+const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+
+function parse(text){
+  text=text.replace(/\r/g,'').trim();const head={};
+  text=text.replace(/^\s*\[(\w+)\s+"([^"]*)"\]/gm,(m,k,v)=>{if(!(k in head))head[k]=v;return ''}).trim();
+  if(!text)throw Error('No moves found. Paste the whole PGN, including the move list.');
+  const c=new Chess();
+  const start=head.FEN;const body=(start?`[SetUp "1"]\n[FEN "${start}"]\n\n`:'')+text;
+  if(!c.load_pgn(body,{sloppy:true})||!c.history().length)throw Error("Couldn't read that game. Check that it's one complete PGN.");
+  const mv=c.history({verbose:true}),p=start?new Chess(start):new Chess(),fens=[p.fen()];
+  for(const m of mv){p.move(m);fens.push(p.fen())}
+  return{head,mv,fens,pgn:text};
+}
+const win=e=>e.mate!=null?(e.mate>0?100:0):100/(1+Math.exp(-.00368208*e.cp));
+const score=e=>e.mate!=null?(e.over?'Checkmate':'Mate in '+Math.abs(e.mate)):(e.cp>0?'+':'')+(e.cp/100).toFixed(1);
+function sans(fen,pv){const c=new Chess(fen),o=[];for(const u of pv){const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;o.push({...m,fen:c.fen(),mate:c.in_checkmate(),check:c.in_check()})}return o}
+function judge(g){
+  g.info=g.mv.map((m,i)=>{
+    const a=g.ev[i],b=g.ev[i+1],s=m.color=='w'?1:-1,P=e=>s>0?win(e):100-win(e);
+    const best=sans(g.fens[i],a.pv),reply=sans(g.fens[i+1],b.pv);
+    const same=best[0]&&best[0].san==m.san,raw=same?0:Math.max(0,P(a)-P(b)),drop=+g.fens[i].split(' ')[5]<=3&&raw<20?0:raw;
+    const had=a.mate!=null&&a.mate*s>0&&a.mate*s<=3,has=b.mate!=null&&(b.over||b.mate*s>0);
+    const kind=same?'':had&&!has?'Missed mate':drop>=20?'Blunder':drop>=10?'Mistake':drop>=5?'Inaccuracy':'';
+    return{kind,drop,acc:Math.max(0,Math.min(100,103.1668*Math.exp(-.04354*raw)-3.1669)),before:P(a),after:P(b),best,reply,same,mateIn:had?Math.abs(a.mate):0}});
+}
+const label=i=>{const n=+G.fens[i].split(' ')[5];return n+(G.mv[i].color=='w'?'. ':'... ')+G.mv[i].san};
+const xy=s=>{let x=s.charCodeAt()-97,y=8-s[1];return flip?[7-x,7-y]:[x,y]};
+function arrow(f,t,col){const[a,b]=xy(f).map(v=>v*45+22.5),[c,d]=xy(t).map(v=>v*45+22.5),L=Math.hypot(c-a,d-b),u=(c-a)/L,v=(d-b)/L,ex=c-u*16,ey=d-v*16;
+  return`<g opacity=".88" style="fill:${col};stroke:${col}"><path d="M${a+u*8} ${b+v*8}L${ex} ${ey}" stroke-width="7" stroke-linecap="round"/><path stroke="none" d="M${c-u*2} ${d-v*2}L${ex-v*11} ${ey+u*11}L${ex+v*11} ${ey-u*11}z"/></g>`}
+const man=(p,x,y)=>`<g transform="translate(${x*45} ${y*45})" style="${p.color=='w'?'fill:#fff;stroke:#12262c':'fill:#17262b;stroke:#dfeef0'}" stroke-width="${p.color=='w'?1.6:1}" stroke-linejoin="round" stroke-linecap="round">${PIECE[p.type]}${BASE}</g>`;
+function draw(){
+  const inf=ply?G.info[ply-1]:null,m=ply?G.mv[ply-1]:null,L=line>=0?inf.best[line]:null;
+  const c=new Chess(L?L.fen:G.fens[ply]),hl=L||m;let h='';
+  for(let r=0;r<8;r++)for(let f=0;f<8;f++){const s='abcdefgh'[f]+(8-r),[x,y]=xy(s),dark=(r+f)%2;
+    h+=`<rect x="${x*45}" y="${y*45}" width="45" height="45" style="fill:${dark?'#4497a6':'#f1f4ea'}"/>`;
+    if(hl&&(hl.from==s||hl.to==s))h+=`<rect x="${x*45}" y="${y*45}" width="45" height="45" style="fill:${L?'#7df0bd':COL[inf.kind]||'#ffe873'}" opacity=".5"/>`;
+    const t=dark?'#fff':'#23616d';
+    if(x==0)h+=`<text x="2" y="${y*45+10}" font-size="9" style="fill:${t}">${s[1]}</text>`;
+    if(y==7)h+=`<text x="${x*45+38}" y="357" font-size="9" style="fill:${t}">${s[0]}</text>`;
+    const p=c.get(s);if(p)h+=man(p,x,y)}
+  if(!L&&inf&&inf.kind){h+=arrow(m.from,m.to,COL[inf.kind]);if(inf.best[0])h+=arrow(inf.best[0].from,inf.best[0].to,'#18b879')}
+  $('board').innerHTML=h;$('board').setAttribute('aria-label',m?'Position after '+(L?L.san:label(ply-1)):'Starting position');
+  const e=G.ev[ply],w=win(e),i=$('bar').firstChild;i.style.height=w+'%';i.style.top=flip?0:'auto';i.style.bottom=flip?'auto':0;$('bar').setAttribute('aria-label','White win chance '+Math.round(w)+'%');
+  say(inf,m);
+  document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',+x.dataset.p==ply));
+  graph();
+}
+function say(inf,m){
+  if(!m){$('say').innerHTML='<h2>Starting position</h2><p>Press Next mistake to jump to the first move worth looking at.</p>';return}
+  const who=m.color==side?'You':'Your opponent',poss=m.color==side?'Your':'Their',opp=m.color=='w'?'Black':'White';
+  let h=`<h2>${esc(label(ply-1))} ${inf.kind?`<span class="tag" style="background:${COL[inf.kind]}">${inf.kind}</span>`:''}</h2>`;
+  if(!inf.kind)h+=`<p>${inf.same?"This is the engine's top choice.":'A fine move. It changes very little.'}</p>`;
+  else{const b=inf.best[0],r=inf.reply[0];
+    if(b){const x=[];if(b.mate)x.push('is checkmate');else{if(b.captured)x.push('captures a '+NAME[b.captured]);if(b.check)x.push('gives check')}
+      h+=`<p><b style="color:var(--good)">Better: ${esc(b.san)}</b>${x.length?', which '+x.join(' and '):''}.${inf.kind=='Missed mate'&&!b.mate?` It forces mate in ${inf.mateIn}.`:''}</p>`}
+    if(r)h+=`<p>${opp}'s best reply is now <b>${esc(r.san)}</b>${r.captured?`, capturing the ${NAME[r.captured]} on ${r.to}`:r.mate?', checkmate':''}.</p>`;
+    h+=`<p>${poss} win chance: ${Math.round(inf.before)}% → ${Math.round(inf.after)}%</p>`}
+  h+=`<p style="color:var(--soft);font-size:14px">Engine score: ${score(G.ev[ply])} (plus favours White)</p>`;
+  if(inf.kind&&inf.best.length)h+=`<div>${who} could have played (click to see it on the board):</div><div class="line">${inf.best.map((x,i)=>`<button data-l="${i}" class="${i==line?'on':''}">${esc(x.san)}</button>`).join('')}${line>=0?'<button data-l="-1">Back to game</button>':''}</div>`;
+  $('say').innerHTML=h;
+}
+function graph(){const s=$('graph'),W=s.clientWidth||600,H=150,n=G.ev.length-1,X=i=>8+i*(W-16)/n,Y=i=>6+(100-win(G.ev[i]))*(H-12)/100;
+  const pts=G.ev.map((_,i)=>X(i).toFixed(1)+' '+Y(i).toFixed(1)).join('L');
+  let h=`<path d="M8 ${H}L${pts}L${X(n)} ${H}z" fill="#e9f3f4"/><path d="M0 75H${W}" stroke="#4497a6" stroke-dasharray="4 5"/><path d="M${X(ply)} 0V${H}" stroke="#18b879" stroke-width="3"/>`;
+  G.info.forEach((f,i)=>{if(f.kind&&f.kind!='Inaccuracy'&&G.mv[i].color==side)h+=`<circle cx="${X(i+1)}" cy="${Y(i+1)}" r="6" style="fill:${COL[f.kind]}" stroke="#062229" stroke-width="2"/>`});
+  s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=h}
+function lists(){
+  const h=G.head;$('names').textContent=`${h.White||'White'} vs ${h.Black||'Black'}`;
+  $('meta').textContent=[h.Result&&'Result '+h.Result,h.WhiteElo&&h.BlackElo&&`Ratings ${h.WhiteElo} and ${h.BlackElo}`,h.Date].filter(Boolean).join(', ');
+  $('w').setAttribute('aria-pressed',side=='w');$('b').setAttribute('aria-pressed',side=='b');
+  $('acc').innerHTML=['w','b'].map(c=>{const a=G.info.filter((f,i)=>G.mv[i].color==c);if(!a.length)return'';const v=(a.reduce((t,f)=>t+f.acc,0)/a.length).toFixed(1);
+    return`<div><span>${esc(h[c=='w'?'White':'Black']||(c=='w'?'White':'Black'))} accuracy</span><b>${v}%</b><i><u style="width:${v}%"></u></i></div>`}).join('');
+  const k=G.info.map((f,i)=>({...f,i})).filter(f=>f.kind&&G.mv[f.i].color==side),c=t=>k.filter(f=>f.kind==t).length;
+  const pl=(n,w,p)=>n+' '+(n==1?w:p);
+  $('kh').textContent=k.length?[c('Missed mate')&&pl(c('Missed mate'),'missed mate','missed mates'),pl(c('Blunder'),'blunder','blunders'),pl(c('Mistake'),'mistake','mistakes'),pl(c('Inaccuracy'),'inaccuracy','inaccuracies')].filter(Boolean).join(', '):'No mistakes found';
+  const rank={'Missed mate':0,Blunder:0,Mistake:1,Inaccuracy:2};
+  $('keys').innerHTML=k.sort((a,b)=>rank[a.kind]-rank[b.kind]||a.i-b.i).map(f=>`<button data-p="${f.i+1}"><b>${esc(label(f.i))}</b><small>better ${esc(f.best[0]?f.best[0].san:'')}</small><span class="tag" style="background:${COL[f.kind]}">${f.kind}</span></button>`).join('');
+  let r='',open=false;G.mv.forEach((m,i)=>{const f=G.info[i],n=G.fens[i].split(' ')[5],b=`<button data-p="${i+1}">${esc(m.san)}${f.kind?` <b style="color:${COL[f.kind]}" title="${f.kind}">●</b>`:''}</button>`;
+    if(m.color=='w'||!open){if(open)r+='</div>';r+=`<div><span>${n}.</span>${m.color=='b'?'<span>…</span>':''}`;open=true}r+=b;if(m.color=='b'){r+='</div>';open=false}});
+  $('moves').innerHTML=r+(open?'</div>':'');
+}
+function to(p){ply=Math.max(0,Math.min(G.mv.length,p));line=-1;draw()}
+function setSide(s){side=s;flip=s=='b';const n=G.head[s=='w'?'White':'Black'];if(n)store.set('cbv-me',n);lists();draw()}
+function show(g){G=g;judge(g);ply=0;line=-1;const me=store.get('cbv-me');side=me&&me==g.head.Black?'b':'w';flip=side=='b';lists();
+  const worst=g.info.map((f,i)=>[f,i+1]).find(([f,p])=>(f.kind=='Blunder'||f.kind=='Missed mate')&&g.mv[p-1].color==side);to(worst?worst[1]:0)}
+
+function start(){return new Promise((ok,no)=>{if(engine)return ok(engine);let w;const t=setTimeout(()=>no(Error('The engine took too long to start. Reload the page and try again.')),30000);
+  const bad=()=>{clearTimeout(t);no(Error("The engine couldn't start. If you opened this as a local file, host it on a website such as GitHub Pages instead."))};
+  try{w=new Worker('stockfish.js')}catch{return bad()}
+  w.onerror=bad;w.onmessage=e=>{if(e.data=='uciok'){clearTimeout(t);engine=w;ok(w)}};w.postMessage('uci')})}
+function evalFen(w,fen,depth){const c=new Chess(fen),wh=fen.split(' ')[1]=='w'?1:-1;
+  if(c.in_checkmate())return Promise.resolve({mate:-wh,over:true,pv:[]});
+  if(c.in_stalemate()||c.insufficient_material())return Promise.resolve({cp:0,mate:null,pv:[]});
+  return new Promise((ok,no)=>{let r={cp:0,mate:null,pv:[]};w.onerror=()=>{engine=null;no(Error('The engine stopped. Try again with Quick analysis.'))};
+    w.onmessage=e=>{const s=String(e.data);if(s.startsWith('bestmove'))return ok(r);
+      const m=s.match(/ score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);if(m&&!/ (lower|upper)bound/.test(s))r={cp:m[1]=='cp'?m[2]*wh:null,mate:m[1]=='mate'?m[2]*wh:null,pv:m[3].trim().split(/\s+/).slice(0,8)}};
+    w.postMessage('position fen '+fen);w.postMessage(`go depth ${depth} movetime 8000`)})}
+const busy=b=>{$('go').disabled=b;$('close').hidden=!b;$('prog').hidden=!b;$('prog').value=0};
+const view=on=>{$('review').hidden=!on;$('home').hidden=on;$('open').hidden=!on;if(!on){$('names').textContent='Chess blunder viewer';$('meta').textContent=''}};
+function homeBoard(){const c=new Chess();let h='';for(let r=0;r<8;r++)for(let f=0;f<8;f++){h+=`<rect x="${f*45}" y="${r*45}" width="45" height="45" style="fill:${(r+f)%2?'#4497a6':'#f1f4ea'}"/>`;const p=c.get('abcdefgh'[f]+(8-r));if(p)h+=man(p,f,r)}$('start').innerHTML=h}
+async function analyse(){
+  const my=++job;$('err').textContent='';let g;
+  try{g=parse($('pgn').value)}catch(e){$('err').textContent=e.message;return}
+  busy(true);$('err').textContent='Starting the engine…';
+  try{const w=await start(),d=+$('depth').value;g.ev=[];
+    for(let i=0;i<g.fens.length;i++){if(my!=job)return;$('err').textContent=`Checking position ${i+1} of ${g.fens.length}`;$('prog').value=i/g.fens.length;g.ev.push(await evalFen(w,g.fens[i],d))}
+    if(my!=job)return;store.set('cbv-last',JSON.stringify({pgn:$('pgn').value,ev:g.ev}));$('last').hidden=false;$('err').textContent='';view(true);show(g);scrollTo(0,0)}
+  catch(e){if(my==job)$('err').textContent=e.message}
+  finally{if(my==job)busy(false)}
+}
+$('open').onclick=()=>{$('pgn').value='';$('file').value='';view(false);$('pgn').focus()};$('close').onclick=()=>{job++;if(engine){engine.terminate();engine=null}busy(false);$('err').textContent='Cancelled.'};$('go').onclick=analyse;
+$('file').onchange=async e=>{const f=e.target.files[0];if(f)$('pgn').value=await f.text()};
+$('first').onclick=()=>to(0);$('prev').onclick=()=>to(ply-1);$('next').onclick=()=>to(ply+1);$('flip').onclick=()=>{flip=!flip;draw()};
+$('nextbad').onclick=()=>{const L=G.info.map((f,i)=>f.kind&&G.mv[i].color==side?i+1:0).filter(Boolean);if(L.length)to(L.find(p=>p>ply)||L[0])};
+$('w').onclick=()=>setSide('w');$('b').onclick=()=>setSide('b');
+document.addEventListener('click',e=>{const p=e.target.closest('[data-p]'),l=e.target.closest('[data-l]');if(p){to(+p.dataset.p);if(innerWidth<680)$('board').scrollIntoView({block:'nearest'})}else if(l){line=+l.dataset.l;draw()}});
+$('graph').onclick=e=>{const r=$('graph').getBoundingClientRect();to(Math.round((e.clientX-r.left-8)/(r.width-16)*G.mv.length))};
+document.addEventListener('keydown',e=>{if($('review').hidden||/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;if(e.key=='ArrowLeft'){e.preventDefault();to(ply-1)}if(e.key=='ArrowRight'){e.preventDefault();to(ply+1)}});
+const load=s=>{const g=parse(s.pgn);if(!s.ev||s.ev.length!=g.fens.length)throw 0;g.ev=s.ev;show(g)};
+$('last').hidden=!store.get('cbv-last');
+$('last').onclick=()=>{try{load(JSON.parse(store.get('cbv-last')));view(true)}catch{$('last').hidden=true;$('err').textContent="The last game couldn't be reopened. Paste it again."}};
+const boot=d=>{homeBoard();view(false);if(d&&d.text)$('pgn').value=d.text};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({text:$('pgn').value}));
+hot?.ready?hot.ready(boot):boot(hot?.data);
+const ro=new ResizeObserver(()=>G&&graph());ro.observe($('graph'));
+}</script></body></html>
