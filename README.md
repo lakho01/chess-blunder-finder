@@ -8,6 +8,10 @@ Paste a PGN and see your blunders on a board, with what you could have played in
 - Win chance graph, mistake list and full move list.
 - Stockfish runs in the browser, so games aren't sent to a server.
 
+## Speed
+
+The WebAssembly build of Stockfish runs in up to 4 workers, each checking a different position. Browsers that block WebAssembly use the slower `stockfish.js`.
+
 ## Run it
 
 Open it on GitHub Pages, or locally:
@@ -18,5 +22,5 @@ Then go to http://localhost:8000. Opening `index.html` directly may stop the eng
 
 ## Licences
 
-`stockfish.js` is [Stockfish.js](https://github.com/nmrugg/stockfish.js), version 10, under the GPL (see `STOCKFISH-LICENSE.txt`).
+`stockfish.js`, `stockfish-wasm.js` and `stockfish.wasm` are [Stockfish.js](https://github.com/nmrugg/stockfish.js), version 10, under the GPL (see `STOCKFISH-LICENSE.txt`).
 `chess.js` is [chess.js](https://github.com/jhlywa/chess.js) 0.13.4 (see `CHESSJS-LICENSE.txt`), with its `export` keywords removed.

@@ -66,7 +66,7 @@ b:'<circle cx="22.5" cy="8" r="2.500"/><path d="M22.500 11c6 4 8 9 8 12 0 4-3 5-
 n:'<path d="M14 31c0-7 8-9 8-14-3 3-6 3-8 6l-4-3c1-5 5-9 8-11l1-4 4 3c8 1 11 10 10 23z"/><circle cx="19.500" cy="13.500" r=".8"/>',
 q:'<path d="M9 13l6 7 2.500-11 5 10 5-10L30 20l6-7-4 18H13z"/><circle cx="9" cy="12" r="2"/><circle cx="17.500" cy="8" r="2"/><circle cx="27.500" cy="8" r="2"/><circle cx="36" cy="12" r="2"/>',
 k:'<path d="M21 2.500h3v3h3.500v3H24V15h-3V8.500h-3.500v-3H21z"/><path d="M22.500 15c5-5 13-2 11 5-1 4-4 7-4 11h-14c0-4-3-7-4-11-2-7 6-10 11-5z"/>'};
-let G=null,ply=0,side='w',flip=false,line=-1,job=0,engine=null;
+let G=null,ply=0,side='w',flip=false,line=-1,job=0,pool=[];
 const store={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
 
 function parse(text){
@@ -153,17 +153,27 @@ function setSide(s){side=s;flip=s=='b';const n=G.head[s=='w'?'White':'Black'];if
 function show(g){G=g;judge(g);ply=0;line=-1;const me=store.get('cbv-me');side=me&&me==g.head.Black?'b':'w';flip=side=='b';lists();
   const worst=g.info.map((f,i)=>[f,i+1]).find(([f,p])=>(f.kind=='Blunder'||f.kind=='Missed mate')&&g.mv[p-1].color==side);to(worst?worst[1]:0)}
 
-function start(){return new Promise((ok,no)=>{if(engine)return ok(engine);let w;const t=setTimeout(()=>no(Error('The engine took too long to start. Reload the page and try again.')),30000);
-  const bad=()=>{clearTimeout(t);no(Error("The engine couldn't start. If you opened this as a local file, host it on a website such as GitHub Pages instead."))};
-  try{w=new Worker('stockfish.js')}catch{return bad()}
-  w.onerror=bad;w.onmessage=e=>{if(e.data=='uciok'){clearTimeout(t);engine=w;ok(w)}};w.postMessage('uci')})}
+// WebAssembly build first (about 3x faster), plain JavaScript build where it isn't allowed
+const wasmOK=(()=>{try{return !!new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0]))}catch{return false}})();
+function spawn(file,ms){return new Promise((ok,no)=>{let w;const bad=()=>{clearTimeout(t);w&&w.terminate();no(Error("The engine couldn't start. If you opened this as a local file, host it on a website such as GitHub Pages instead."))},t=setTimeout(bad,ms);
+  try{w=new Worker(file)}catch{return bad()}
+  w.onerror=bad;w.onmessage=e=>{if(e.data=='uciok'){clearTimeout(t);ok(w)}};w.postMessage('uci')})}
+const stop=()=>{pool.forEach(w=>w.terminate());pool=[]};
+// one engine per processor core, up to 4, each checking a different position
+async function start(){
+  if(pool.length)return pool;
+  const n=Math.max(1,Math.min(4,navigator.hardwareConcurrency||2)),all=async(f,k,ms)=>(await Promise.allSettled([...Array(k)].map(()=>spawn(f,ms)))).filter(x=>x.value).map(x=>x.value);
+  let p=wasmOK?await all('stockfish-wasm.js',n,10000):[];
+  if(!p.length)p=[await spawn('stockfish.js',30000)];
+  return p;
+}
 function evalFen(w,fen,depth){const c=new Chess(fen),wh=fen.split(' ')[1]=='w'?1:-1;
   if(c.in_checkmate())return Promise.resolve({mate:-wh,over:true,pv:[]});
   if(c.in_stalemate()||c.insufficient_material())return Promise.resolve({cp:0,mate:null,pv:[]});
-  return new Promise((ok,no)=>{let r={cp:0,mate:null,pv:[]};w.onerror=()=>{engine=null;no(Error('The engine stopped. Try again with Quick analysis.'))};
+  return new Promise((ok,no)=>{let r={cp:0,mate:null,pv:[]};w.onerror=()=>{stop();no(Error('The engine stopped. Try again with Quick analysis.'))};
     w.onmessage=e=>{const s=String(e.data);if(s.startsWith('bestmove'))return ok(r);
       const m=s.match(/ score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);if(m&&!/ (lower|upper)bound/.test(s))r={cp:m[1]=='cp'?m[2]*wh:null,mate:m[1]=='mate'?m[2]*wh:null,pv:m[3].trim().split(/\s+/).slice(0,8)}};
-    w.postMessage('position fen '+fen);w.postMessage(`go depth ${depth} movetime 8000`)})}
+    w.postMessage('ucinewgame');w.postMessage('position fen '+fen);w.postMessage(`go depth ${depth} movetime 8000`)})}
 const busy=b=>{$('go').disabled=b;$('close').hidden=!b;$('prog').hidden=!b;$('prog').value=0};
 const view=on=>{$('review').hidden=!on;$('home').hidden=on;$('open').hidden=!on;if(!on){$('names').textContent='Chess blunder viewer';$('meta').textContent=''}};
 function homeBoard(){const c=new Chess();let h='';for(let r=0;r<8;r++)for(let f=0;f<8;f++){h+=`<rect x="${f*45}" y="${r*45}" width="45" height="45" style="fill:${(r+f)%2?'#4497a6':'#f1f4ea'}"/>`;const p=c.get('abcdefgh'[f]+(8-r));if(p)h+=man(p,f,r)}$('start').innerHTML=h}
@@ -171,13 +181,13 @@ async function analyse(){
   const my=++job;$('err').textContent='';let g;
   try{g=parse($('pgn').value)}catch(e){$('err').textContent=e.message;return}
   busy(true);$('err').textContent='Starting the engine…';
-  try{const w=await start(),d=+$('depth').value;g.ev=[];
-    for(let i=0;i<g.fens.length;i++){if(my!=job)return;$('err').textContent=`Checking position ${i+1} of ${g.fens.length}`;$('prog').value=i/g.fens.length;g.ev.push(await evalFen(w,g.fens[i],d))}
+  try{const ws=await start(),d=+$('depth').value,N=g.fens.length;if(my!=job){if(ws!=pool)ws.forEach(w=>w.terminate());return}pool=ws;g.ev=Array(N);let q=0,done=0;
+    await Promise.all(ws.map(async w=>{while(q<N&&my==job){const i=q++;g.ev[i]=await evalFen(w,g.fens[i],d);if(my!=job)return;done++;$('err').textContent=`Checked ${done} of ${N} positions`;$('prog').value=done/N}}));
     if(my!=job)return;store.set('cbv-last',JSON.stringify({pgn:$('pgn').value,ev:g.ev}));$('last').hidden=false;$('err').textContent='';view(true);show(g);scrollTo(0,0)}
   catch(e){if(my==job)$('err').textContent=e.message}
   finally{if(my==job)busy(false)}
 }
-$('open').onclick=()=>{$('pgn').value='';$('file').value='';view(false);$('pgn').focus()};$('close').onclick=()=>{job++;if(engine){engine.terminate();engine=null}busy(false);$('err').textContent='Cancelled.'};$('go').onclick=analyse;
+$('open').onclick=()=>{$('pgn').value='';$('file').value='';view(false);$('pgn').focus()};$('close').onclick=()=>{job++;stop();busy(false);$('err').textContent='Cancelled.'};$('go').onclick=analyse;
 $('file').onchange=async e=>{const f=e.target.files[0];if(f)$('pgn').value=await f.text()};
 $('first').onclick=()=>to(0);$('prev').onclick=()=>to(ply-1);$('next').onclick=()=>to(ply+1);$('flip').onclick=()=>{flip=!flip;draw()};
 $('nextbad').onclick=()=>{const L=G.info.map((f,i)=>f.kind&&G.mv[i].color==side?i+1:0).filter(Boolean);if(L.length)to(L.find(p=>p>ply)||L[0])};
