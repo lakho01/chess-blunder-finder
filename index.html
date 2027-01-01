@@ -34,7 +34,7 @@ main{display:grid;gap:20px}@media(min-width:680px){main{grid-template-columns:mi
 .play{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px;max-width:640px}
 #bar{background:#062229;border-radius:4px;position:relative;overflow:hidden}#bar i{position:absolute;inset-inline:0;background:#fff;transition:height .2s}
 #now,#was{position:absolute;inset-inline:0;text-align:center;font-size:13px;line-height:20px;font-weight:700}#was{background:#18b879;color:#06282f}#tick{position:absolute;inset-inline:0;height:3px;background:#18b879}
-.cmp{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.cmp div{flex:1 1 84px;background:#0d3640;border-radius:8px;padding:6px 10px;border-top:4px solid var(--c)}.cmp span{display:block;font-size:13px;color:var(--soft)}.cmp b{font-size:19px;line-height:1.3}#step{min-height:24px}
+.cmp{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.cmp div{flex:1 1 84px;background:#0d3640;border-radius:8px;padding:6px 10px;border-top:4px solid var(--c)}.cmp span{display:block;font-size:13px;color:var(--soft)}.cmp b{font-size:19px;line-height:1.3}#step{min-height:24px}.why{border-left:4px solid #18b879;padding:2px 0 2px 12px;margin:12px 0}
 .retry .nav,.retry #wide,.retry .norm{display:none!important}.retry #board{touch-action:none;-webkit-tap-highlight-color:transparent;cursor:pointer;user-select:none;-webkit-user-select:none}
 #quiz{background:var(--panel);border-radius:10px;padding:16px}#quiz h2{margin:0 0 6px;font-size:23px;line-height:1.2}#quiz p{margin:6px 0}#quiz .row{margin-top:12px}#quiz .row button:not(.main){background:#0d3640}#count{color:var(--soft);font-size:14px}
 #board{width:100%;display:block;border-radius:4px}
@@ -100,6 +100,65 @@ function words(x,form,own=whose(x.color)){
   if(x.promotion)s+=` and ${v('made','make','makes')} a ${NAME[x.promotion]}`;
   return s+(x.mate?', checkmate':x.check?', with check':'');
 }
+// --- why a move is good, using only facts that can be checked on the board
+const VAL={p:1,n:3,b:3,r:5,q:9,k:100},GAIN=['','a pawn','two pawns','three pawns'];
+// what the side to move wins by capturing on sq, if both sides keep taking back while it pays
+function swap(c,sq){const a=c.moves({verbose:true}).filter(m=>m.to==sq&&m.captured).sort((x,y)=>VAL[x.piece]-VAL[y.piece])[0];return a?Math.max(0,gain(c,a)):0}
+function gain(c,m){c.move(m);const g=(m.captured?VAL[m.captured]:0)+(m.promotion?VAL[m.promotion]-1:0)-swap(c,m.to);c.undo();return g}
+const canRetake=(c,m)=>{c.move(m);const a=c.moves({verbose:true}).some(x=>x.to==m.to&&x.captured);c.undo();return a};
+// the same position with the other side to move, or null if that would be illegal
+function pass(fen){if(new Chess(fen).in_check())return null;const f=fen.split(' ');f[1]=f[1]=='w'?'b':'w';f[3]='-';return new Chess(f.join(' '))}
+const grabs=c=>c?c.moves({verbose:true}).filter(m=>m.captured).map(m=>({...m,g:gain(c,m),free:!canRetake(c,m)})).filter(m=>m.g>0):[];
+// material balance from one side's point of view
+const matter=(fen,col)=>[...fen.split(' ')[0]].reduce((t,p)=>{const l=p.toLowerCase();return l=='k'||!VAL[l]?t:t+VAL[l]*((p!=l)==(col=='w')?1:-1)},0);
+// the result of a capture in words
+function trade(fen,m,prev){
+  if(!m.captured)return'';
+  const c=new Chess(fen),g=gain(c,m),me=m.color==side,They=me?'They':'You',S=me?'you':'they';
+  if(prev&&prev.captured&&prev.to==m.to)return`That ${VAL[m.captured]<VAL[prev.captured]?'only partly ':''}makes up for the ${NAME[prev.captured]} ${S} just lost.`;
+  if(!canRetake(c,m))return`Nothing can take back, so ${S} win a ${NAME[m.captured]} for free.`;
+  return g>0?`${They} can take back, but ${S} still come out ahead.`:g==0?`${They} can take back, so it's an even trade.`:''}
+function why(i,pv,ev){
+  const fen=G.fens[i],prev=i?G.mv[i-1]:null;
+  const x=pv[0],out=[];if(!x||x.mate)return out;
+  const c=x.color,me=c==side,s=me?'you':'they',O=me?'they':'you',own=whose(c),opp=whose(c=='w'?'b':'w'),sg=c=='w'?1:-1;
+  if(ev&&ev.mate!=null&&ev.mate*sg>0)out.push(`It forces checkmate in ${Math.abs(ev.mate)}, whatever ${O} do.`);
+  if(x.captured){const w=trade(fen,x,prev);if(w)out.push(w)}
+  if(/[kq]/.test(x.flags))out.push(`It gets ${own} king to safety and brings ${own} rook into the game.`);
+  const after=new Chess(x.fen),replies=after.moves({verbose:true});
+  if(x.check&&replies.length&&replies.every(m=>m.piece=='k')){const had=(c=='w'?/[kq]/:/[KQ]/).test(fen.split(' ')[2]);
+    out.push(`The check forces ${opp} king to move${had?`, so ${O} can't castle for the rest of the game`:''}.`)}
+  // threats that weren't there before
+  const start=new Chess(fen),next=pass(x.fen),old=grabs(start),t=[],hit=replies.filter(m=>m.to==x.to&&m.captured),swapOff=hit.some(m=>gain(after,m)>=0);
+  if(!x.captured&&hit.some(m=>m.piece==x.piece&&gain(after,m)==0))out.push(`It offers to trade ${NAME[x.piece]}s.`);
+  if(next){const mt=next.moves({verbose:true}).find(m=>m.san.endsWith('#'));
+    if(mt)out.push(`It threatens checkmate with ${mt.san}.`);
+    for(const g of grabs(next).sort((a,b)=>b.g-a.g||VAL[a.piece]-VAL[b.piece]))if(!(g.from==x.to?swapOff:start.in_check())&&!old.some(o=>o.to==g.to&&o.g>=g.g)&&!t.some(o=>o.to==g.to))t.push(g)}
+  const thing=g=>`the ${NAME[g.captured]} on ${g.to}`;
+  if(t.length>1&&t[0].from==x.to&&t[1].from==x.to)out.push(`It attacks two things at once: ${thing(t[0])} and ${thing(t[1])}.`);
+  else if(t.length){const g=t[0];out.push(`It ${g.from==x.to?'attacks':'opens an attack on'} ${thing(g)}${g.free?`, and nothing is protecting it. If ${O} ignore it, ${s} can take it for free`:`. If ${O} ignore it, ${s} can win material there`}.`)}
+  const a=pv[1];
+  if(t.length&&a&&!a.captured&&!a.check){const left=grabs(new Chess(a.fen));
+    if(!t.some(g=>left.some(l=>l.to==g.to)))out.push(`${me?'Their':'Your'} best answer is to ${words(a,1)} (${a.san}), so ${O} spend a turn defending.`)}
+  // the check or capture that punished the move in the game, if this move rules it out
+  const r=G.info[i].reply[0],now=pass(fen);
+  if(r&&!r.mate&&(r.check||r.captured)&&!x.check&&now&&now.moves({verbose:true}).some(m=>m.from==r.from&&m.to==r.to&&m.captured==r.captured)){
+    const m=replies.find(m=>m.from==r.from&&m.to==r.to);
+    if(!m||gain(after,m)<0)out.push(`It stops ${r.san}, which was ${me?'their':'your'} best answer to ${G.mv[i].san}.`)}
+  // a piece it rescues
+  const still=grabs(after).map(g=>g.to);
+  const saved=grabs(pass(fen)).filter(g=>g.captured!='p').sort((a,b)=>b.g-a.g).find(g=>!still.includes(g.to==x.from?x.to:g.to));
+  if(saved&&!x.check&&!swapOff)out.push(`It ${saved.to==x.from?`saves ${own} ${NAME[saved.captured]}`:`keeps ${own} ${NAME[saved.captured]} on ${saved.to} safe`}, which ${O} were about to win.`);
+  // material at the end of the engine's line, only if nothing is left hanging there
+  const z=pv[pv.length-1];
+  if(pv.length>2&&!(ev&&ev.mate!=null)){const d=matter(z.fen,c)-matter(prev&&prev.captured?G.fens[i-1]:fen,c),e=new Chess(z.fen);
+    if(d>0&&!e.in_check()&&!grabs(e).length&&!out.some(o=>o.includes('win a ')))out.push(`If both sides play the best moves, ${s} gain ${GAIN[d]||`material worth ${d} pawns`}.`)}
+  if(!out.length&&start.in_check())out.push(`It's the best way out of check.`);
+  if(!out.length){const home=c=='w'?'1':'8';
+    if(/[nb]/.test(x.piece)&&x.from[1]==home&&x.to[1]!=home)out.push(`It brings ${own} ${NAME[x.piece]} into the game.`);
+    out.push(`It doesn't win anything straight away. The engine likes ${own} position better after it.`)}
+  return out.slice(0,3)}
+const whyBox=w=>w.length?`<div class="why"><b>Why it's better</b>${w.map(x=>`<p>${x}</p>`).join('')}</div>`:'';
 function cost(a,b,c){const s=c=='w'?1:-1;
   if(b.mate!=null&&b.mate*s<0)return'Allows mate';if(a.mate!=null)return'Missed mate';
   const d=Math.abs(+(a.cp/100).toFixed(1)-+(b.cp/100).toFixed(1)).toFixed(1);return d+(d=='1.0'?' pawn':' pawns')}
@@ -156,8 +215,8 @@ function say(inf,m){
   let h=`<h2>${esc(label(ply-1))} ${inf.kind?`<span class="tag" style="background:${COL[inf.kind]}">${inf.kind}</span>`:''}</h2>`;
   if(!inf.kind)h+=`<p>${inf.same?"This is the engine's top choice.":'A fine move. It changes very little.'}</p><p style="color:var(--soft);font-size:14px">${G.ev[ply].over?'Checkmate. The game is over.':`Score: ${short(G.ev[ply])} (plus means you're ahead)`}</p>`;
   else{const b=inf.best[0],r=inf.reply[0];
-    if(b)h+=`<p>${who} could have <b style="color:var(--good)">${words(b,0)}</b> (${esc(b.san)}).${inf.kind=='Missed mate'&&!b.mate?` It forces mate in ${inf.mateIn}.`:''}</p>`;
-    if(r)h+=`<p>Instead, ${me?'your opponent':'you'} can now <b>${words(r,1)}</b> (${esc(r.san)}).</p>`;
+    if(b)h+=`<p>${who} could have <b style="color:var(--good)">${words(b,0)}</b> (${esc(b.san)}).</p>`+whyBox(why(ply-1,inf.best,G.ev[ply-1]));
+    if(r)h+=`<p>After ${esc(m.san)}, ${me?'your opponent':'you'} can <b>${words(r,1)}</b> (${esc(r.san)}). ${r.mate?'':trade(G.fens[ply],r,m)}</p>`;
     h+=`<div class="cmp"><div style="--c:${COL[inf.kind]}"><span>${poss} move</span><b>${short(G.ev[ply])}</b></div><div style="--c:#18b879"><span>Better move</span><b>${short(G.ev[ply-1])}</b></div><div style="--c:transparent"><span>Cost</span><b>${cost(G.ev[ply-1],G.ev[ply],m.color)}</b></div></div>`;
     h+=`<p style="color:var(--soft);font-size:14px">Plus means you're ahead, counted in pawns. ${poss} win chance went from ${Math.round(inf.before)}% to ${Math.round(inf.after)}%.</p>`}
   if(inf.kind&&inf.best.length){const x=inf.best[line];
@@ -222,13 +281,13 @@ function drawQuiz(){
   else if(Q.hint&&b){o.hl=[b.from];o.col='#18b879'}
   paint(c,o);$('board').setAttribute('aria-label',`Position before ${label(i)}. Tap a piece, then a square.`);
   setBar(Q.ev||G.ev[i]);
-  const price=cost(G.ev[i],G.ev[i+1],m.color),why=price=='Missed mate'?'missed a checkmate':price=='Allows mate'?'let your opponent force checkmate':'cost you '+price;
+  const price=cost(G.ev[i],G.ev[i+1],m.color),paid=price=='Missed mate'?'missed a checkmate':price=='Allows mate'?'let your opponent force checkmate':'cost you '+price;
   const last=Q.k==n-1,next=btn('next',last?'See your score':'Next one',1);let h=`<div id="count">Mistake ${Q.k+1} of ${n}, found ${Q.found.length}</div>`;
   if(Q.promo)h+=`<h2>Turn the pawn into a…</h2><div class="row">${['q','r','b','n'].map(p=>btn('p'+p,NAME[p][0].toUpperCase()+NAME[p].slice(1))).join('')}</div>`;
-  else if(st=='ask')h+=`<h2>Find a better move</h2><p>You're ${side=='w'?'White':'Black'}. You played <b>${esc(label(i))}</b>, which ${why}.</p><p>${Q.hint&&b?`Hint: move the <b>${NAME[b.piece]} on ${b.from}</b>.`:'Tap a piece, then the square to move it to. You can drag it too.'}</p><div class="row">${Q.hint?'':btn('hint','Hint')}${btn('show','Show answer')}${btn('exit','Stop')}</div>`;
+  else if(st=='ask')h+=`<h2>Find a better move</h2><p>You're ${side=='w'?'White':'Black'}. You played <b>${esc(label(i))}</b>, which ${paid}.</p><p>${Q.hint&&b?`Hint: move the <b>${NAME[b.piece]} on ${b.from}</b>.`:'Tap a piece, then the square to move it to. You can drag it too.'}</p><div class="row">${Q.hint?'':btn('hint','Hint')}${btn('show','Show answer')}${btn('exit','Stop')}</div>`;
   else if(st=='check')h+=`<h2>Checking ${esc(x.san)}…</h2>`;
-  else if(st=='right')h+=`<h2 style="color:var(--good)">${x.mate?'Checkmate!':Q.top?'Correct!':'Good move!'}</h2><p>You ${words(x,1)} (${esc(x.san)}).${!Q.top&&b?` The engine slightly prefers to ${words(b,1)} (${esc(b.san)}).`:''}</p><p>Score: <b>${short(Q.ev)}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${btn('exit','Stop')}</div>`;
-  else if(st=='shown')h+=`<h2>${esc(b.san)}</h2><p>You could have <b style="color:var(--good)">${words(b,0)}</b>.</p><p>Score: <b>${short(G.ev[i])}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${btn('exit','Stop')}</div>`;
+  else if(st=='right')h+=`<h2 style="color:var(--good)">${x.mate?'Checkmate!':Q.top?'Correct!':'Good move!'}</h2><p>You ${words(x,1)} (${esc(x.san)}).${!Q.top&&b?` The engine slightly prefers to ${words(b,1)} (${esc(b.san)}).`:''}</p><p>Score: <b>${short(Q.ev)}</b>, instead of ${short(G.ev[i+1])} in your game.</p>${whyBox(Q.top?why(i,x.mate?[x]:inf.best,G.ev[i]):why(i,[x,...sans(x.fen,Q.ev.pv)],Q.ev))}<div class="row">${next}${btn('exit','Stop')}</div>`;
+  else if(st=='shown')h+=`<h2>${esc(b.san)}</h2><p>You could have <b style="color:var(--good)">${words(b,0)}</b>.</p>${whyBox(why(i,inf.best,G.ev[i]))}<p>Score: <b>${short(G.ev[i])}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${btn('exit','Stop')}</div>`;
   else h+=`<h2 style="color:var(--bad)">${x.san==m.san?"That's what you played":'Not quite'}</h2><p>${Q.reply?`After ${esc(x.san)}, your opponent can <b>${words(Q.reply,1)}</b> (${esc(Q.reply.san)}).`:Q.ev?`${esc(x.san)} isn't strong enough here.`:"The engine couldn't check that move, but it isn't the best one."}</p>${Q.ev?`<p>Score: <b>${short(Q.ev)}</b>. The best move gets ${short(G.ev[i])}.</p>`:''}<div class="row">${btn('again','Try again',1)}${btn('show','Show answer')}${btn('exit','Stop')}</div>`;
   box.innerHTML=h}
 $('retry').onclick=()=>startQuiz(retryList());
