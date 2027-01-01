@@ -31,22 +31,24 @@ textarea{width:100%;height:190px;background:#062229;border:1px solid #3c7888;bor
 <svg id="start" viewBox="0 0 360 360" role="img" aria-label="Chess board in the starting position"></svg></section>
 <style>
 main{display:grid;gap:20px}@media(min-width:680px){main{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}#wide{grid-column:1/-1}}
-.play{display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;max-width:640px}
+.play{display:grid;grid-template-columns:40px minmax(0,1fr);gap:8px;max-width:640px}
 #bar{background:#062229;border-radius:4px;position:relative;overflow:hidden}#bar i{position:absolute;inset-inline:0;background:#fff;transition:height .2s}
+#now,#was{position:absolute;inset-inline:0;text-align:center;font-size:13px;line-height:20px;font-weight:700}#was{background:#18b879;color:#06282f}#tick{position:absolute;inset-inline:0;height:3px;background:#18b879}
+.cmp{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.cmp div{flex:1 1 84px;background:#0d3640;border-radius:8px;padding:6px 10px;border-top:4px solid var(--c)}.cmp span{display:block;font-size:13px;color:var(--soft)}.cmp b{font-size:19px;line-height:1.3}#step{min-height:24px}
 #board{width:100%;display:block;border-radius:4px}
 .nav{margin-top:10px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.nav button{padding:8px 4px}.nav .main{grid-column:1/-1}
-#acc{display:grid;gap:8px;margin-bottom:12px}#acc div{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:15px}#acc b{font-size:20px;line-height:1.2}#acc i{grid-column:1/-1;height:8px;border-radius:4px;background:#062229;overflow:hidden}#acc i u{display:block;height:100%;background:var(--good)}
+#acc{display:grid;gap:8px;margin-top:16px}#acc div{display:grid;grid-template-columns:minmax(0,1fr) auto;font-size:15px}#acc b{font-size:20px;line-height:1.2}#acc i{grid-column:1/-1;height:8px;border-radius:4px;background:#062229;overflow:hidden}#acc i u{display:block;height:100%;background:var(--good)}
 #say{background:var(--panel);border-radius:10px;padding:16px}#say h2{margin:0 0 6px;font-size:23px;line-height:1.2}#say p{margin:6px 0}
 .tag{display:inline-block;color:#06282f;font-weight:700;border-radius:6px;padding:1px 9px;font-size:15px}
 .line{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.line button{background:#0d3640;padding:4px 11px}.line button.on{background:var(--good);color:#06282f}
 h3{margin:20px 0 8px;font-size:18px}
-#keys{display:grid;gap:6px;max-height:330px;overflow:auto}#keys button{display:flex;gap:10px;text-align:left;align-items:center}#keys b{flex:1}#keys .on{outline:2px solid #fff;outline-offset:-2px}#keys small{font-size:14px;color:var(--soft)}
+#keys{display:grid;gap:6px;max-height:330px;overflow:auto}#keys button{display:flex;gap:10px;text-align:left;align-items:center}#keys b{flex:1}#keys b small{display:block;font-weight:400;line-height:1.3}#keys .on{outline:2px solid #fff;outline-offset:-2px}#keys small{font-size:14px;color:var(--soft)}
 </style>
 <main id="review" hidden>
-<section><div class="play"><div id="bar" role="img"><i></i></div><svg id="board" viewBox="0 0 360 360" role="img"></svg></div>
+<section><div class="play"><div id="bar" role="img"><i></i><span id="tick"></span><span id="was"></span><span id="now"></span></div><svg id="board" viewBox="0 0 360 360" role="img"></svg></div>
 <div class="nav"><button id="first">Start</button><button id="prev" aria-label="Previous move">◀&#xFE0E; Back</button><button id="next" aria-label="Next move">Next ▶&#xFE0E;</button><button id="flip">Flip</button><button class="main" id="nextbad">Next mistake</button></div></section>
 <section><div class="row" style="margin-bottom:12px"><span>I played</span><button id="w">White</button><button id="b">Black</button></div>
-<div id="acc"></div><div id="say" aria-live="polite"></div><h3 id="kh">Your mistakes</h3><div id="keys"></div></section>
+<div id="say" aria-live="polite"></div><div id="acc"></div><h3 id="kh">Your mistakes</h3><div id="keys"></div></section>
 <style>#graph{width:100%;height:150px;display:block;background:#062229;border-radius:8px;cursor:pointer}#moves{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 14px}#moves div{display:grid;grid-template-columns:32px 1fr 1fr;align-items:center;color:var(--soft)}#moves button{background:none;text-align:left;padding:4px 8px;color:#fff}#moves button:hover{background:var(--panel)}#moves .on{background:#fff!important;color:#0d3640!important}.key{display:flex;flex-wrap:wrap;gap:4px 18px;color:var(--soft);font-size:14px;margin:8px 0}footer{color:var(--soft);font-size:14px;margin-top:24px}a{color:var(--good)}</style>
 <section id="wide"><h3 style="margin-top:0">White's win chance through the game</h3><svg id="graph" role="img" aria-label="White's win chance after each move. Click to jump to a move."></svg>
 <div class="key"><span><b style="color:var(--bad)">●</b> Blunder: win chance drops 20 points or more</span><span><b style="color:var(--mis)">●</b> Mistake: 10 to 19</span><span><b style="color:var(--ina)">●</b> Inaccuracy: 5 to 9</span></div>
@@ -81,7 +83,24 @@ function parse(text){
   return{head,mv,fens,pgn:text};
 }
 const win=e=>e.mate!=null?(e.mate>0?100:0):100/(1+Math.exp(-.00368208*e.cp));
-const score=e=>e.mate!=null?(e.over?'Checkmate':'Mate in '+Math.abs(e.mate)):(e.cp>0?'+':'')+(e.cp/100).toFixed(1);
+// scores are shown from the side you picked: plus means you're ahead
+const mine=()=>side=='w'?1:-1;
+const short=e=>{const s=mine();if(e.mate!=null)return e.over?'Mate':(e.mate*s>0?'':'-')+'M'+Math.abs(e.mate);const v=(e.cp*s/100).toFixed(1);return +v?(v>0?'+':'')+v:'0.0'};
+const whose=c=>c==side?'your':'their';
+// a move in words. form 0: "taken the rook on b7 with your bishop", 1: "take ...", 2: "takes ..."
+function words(x,form,own=whose(x.color)){
+  const v=(...a)=>a[form],to=x.to,pc=NAME[x.piece],two=/^[NBRQ][a-h1-8]{1,2}x?[a-h][1-8]/.test(x.san);
+  if(/[kq]/.test(x.flags))return v('castled','castle','castles')+(x.flags.includes('k')?' kingside':' queenside');
+  const man=own+' '+pc+(two?' from '+x.from:'');
+  let s=x.flags.includes('e')?`${v('taken','take','takes')} the pawn on ${to[0]+x.from[1]} en passant with ${man}`
+    :x.captured?`${v('taken','take','takes')} the ${NAME[x.captured]} on ${to} with ${man}`
+    :`${v('moved','move','moves')} ${man} to ${to}`;
+  if(x.promotion)s+=` and ${v('made','make','makes')} a ${NAME[x.promotion]}`;
+  return s+(x.mate?', checkmate':x.check?', with check':'');
+}
+function cost(a,b,c){const s=c=='w'?1:-1;
+  if(b.mate!=null&&b.mate*s<0)return'Allows mate';if(a.mate!=null)return'A checkmate';
+  const d=Math.abs(+(a.cp/100).toFixed(1)-+(b.cp/100).toFixed(1)).toFixed(1);return d+(d=='1.0'?' pawn':' pawns')}
 function sans(fen,pv){const c=new Chess(fen),o=[];for(const u of pv){const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;o.push({...m,fen:c.fen(),mate:c.in_checkmate(),check:c.in_check()})}return o}
 function judge(g){
   g.info=g.mv.map((m,i)=>{
@@ -109,23 +128,29 @@ function draw(){
     const p=c.get(s);if(p)h+=man(p,x,y)}
   if(!L&&inf&&inf.kind){h+=arrow(m.from,m.to,COL[inf.kind]);if(inf.best[0])h+=arrow(inf.best[0].from,inf.best[0].to,'#18b879')}
   $('board').innerHTML=h;$('board').setAttribute('aria-label',m?'Position after '+(L?L.san:label(ply-1)):'Starting position');
-  const e=G.ev[ply],w=win(e),i=$('bar').firstChild;i.style.height=w+'%';i.style.top=flip?0:'auto';i.style.bottom=flip?'auto':0;$('bar').setAttribute('aria-label','White win chance '+Math.round(w)+'%');
+  const e=L?G.ev[ply-1]:G.ev[ply],w=win(e),i=$('bar').firstChild,base=flip?'top':'bottom',far=flip?'bottom':'top';
+  const put=(el,end,v)=>{el.style.top=el.style.bottom='auto';el.style[end]=v};
+  i.style.height=w+'%';put(i,base,0);
+  const now=$('now'),ahead=w>=50;now.textContent=short(e);now.style.color=ahead?'#0d3640':'#fff';put(now,ahead?base:far,'2px');
+  const cmp=!L&&inf&&inf.kind,wb=cmp?win(G.ev[ply-1]):0;$('was').hidden=$('tick').hidden=!cmp;
+  if(cmp){$('was').textContent=short(G.ev[ply-1]);put($('tick'),base,`clamp(0px,calc(${wb}% - 1px),calc(100% - 3px))`);put($('was'),base,`clamp(24px,calc(${wb}% - 10px),calc(100% - 44px))`)}
+  $('bar').setAttribute('aria-label',`Score ${short(e)}, plus means you're ahead.${cmp?` With the better move: ${short(G.ev[ply-1])}.`:''} White win chance ${Math.round(w)}%`);
   say(inf,m);
   document.querySelectorAll('[data-p]').forEach(x=>x.classList.toggle('on',+x.dataset.p==ply));
   graph();
 }
 function say(inf,m){
   if(!m){$('say').innerHTML='<h2>Starting position</h2><p>Press Next mistake to jump to the first move worth looking at.</p>';return}
-  const who=m.color==side?'You':'Your opponent',poss=m.color==side?'Your':'Their',opp=m.color=='w'?'Black':'White';
+  const me=m.color==side,who=me?'You':'Your opponent',poss=me?'Your':'Their';
   let h=`<h2>${esc(label(ply-1))} ${inf.kind?`<span class="tag" style="background:${COL[inf.kind]}">${inf.kind}</span>`:''}</h2>`;
-  if(!inf.kind)h+=`<p>${inf.same?"This is the engine's top choice.":'A fine move. It changes very little.'}</p>`;
+  if(!inf.kind)h+=`<p>${inf.same?"This is the engine's top choice.":'A fine move. It changes very little.'}</p><p style="color:var(--soft);font-size:14px">${G.ev[ply].over?'Checkmate. The game is over.':`Score: ${short(G.ev[ply])} (plus means you're ahead)`}</p>`;
   else{const b=inf.best[0],r=inf.reply[0];
-    if(b){const x=[];if(b.mate)x.push('is checkmate');else{if(b.captured)x.push('captures a '+NAME[b.captured]);if(b.check)x.push('gives check')}
-      h+=`<p><b style="color:var(--good)">Better: ${esc(b.san)}</b>${x.length?', which '+x.join(' and '):''}.${inf.kind=='Missed mate'&&!b.mate?` It forces mate in ${inf.mateIn}.`:''}</p>`}
-    if(r)h+=`<p>${opp}'s best reply is now <b>${esc(r.san)}</b>${r.captured?`, capturing the ${NAME[r.captured]} on ${r.to}`:r.mate?', checkmate':''}.</p>`;
-    h+=`<p>${poss} win chance: ${Math.round(inf.before)}% → ${Math.round(inf.after)}%</p>`}
-  h+=`<p style="color:var(--soft);font-size:14px">Engine score: ${score(G.ev[ply])} (plus favours White)</p>`;
-  if(inf.kind&&inf.best.length)h+=`<div>${who} could have played (click to see it on the board):</div><div class="line">${inf.best.map((x,i)=>`<button data-l="${i}" class="${i==line?'on':''}">${esc(x.san)}</button>`).join('')}${line>=0?'<button data-l="-1">Back to game</button>':''}</div>`;
+    if(b)h+=`<p>${who} could have <b style="color:var(--good)">${words(b,0)}</b> (${esc(b.san)}).${inf.kind=='Missed mate'&&!b.mate?` It forces mate in ${inf.mateIn}.`:''}</p>`;
+    if(r)h+=`<p>Instead, ${me?'your opponent':'you'} can now <b>${words(r,1)}</b> (${esc(r.san)}).</p>`;
+    h+=`<div class="cmp"><div style="--c:${COL[inf.kind]}"><span>${poss} move</span><b>${short(G.ev[ply])}</b></div><div style="--c:#18b879"><span>Better move</span><b>${short(G.ev[ply-1])}</b></div><div style="--c:transparent"><span>Cost</span><b>${cost(G.ev[ply-1],G.ev[ply],m.color)}</b></div></div>`;
+    h+=`<p style="color:var(--soft);font-size:14px">Plus means you're ahead, counted in pawns. ${poss} win chance went from ${Math.round(inf.before)}% to ${Math.round(inf.after)}%.</p>`}
+  if(inf.kind&&inf.best.length){const x=inf.best[line];
+    h+=`<div>See how the better move plays out:</div><div class="line">${inf.best.map((x,i)=>`<button data-l="${i}" class="${i==line?'on':''}">${esc(x.san)}</button>`).join('')}${x?'<button data-l="-1">Back to game</button>':''}</div>${x?`<p id="step">${x.color==side?'You':'Your opponent'} ${words(x,x.color==side?1:2)}.</p>`:''}`}
   $('say').innerHTML=h;
 }
 function graph(){const s=$('graph'),W=s.clientWidth||600,H=150,n=G.ev.length-1,X=i=>8+i*(W-16)/n,Y=i=>6+(100-win(G.ev[i]))*(H-12)/100;
@@ -143,7 +168,7 @@ function lists(){
   const pl=(n,w,p)=>n+' '+(n==1?w:p);
   $('kh').textContent=k.length?[c('Missed mate')&&pl(c('Missed mate'),'missed mate','missed mates'),pl(c('Blunder'),'blunder','blunders'),pl(c('Mistake'),'mistake','mistakes'),pl(c('Inaccuracy'),'inaccuracy','inaccuracies')].filter(Boolean).join(', '):'No mistakes found';
   const rank={'Missed mate':0,Blunder:0,Mistake:1,Inaccuracy:2};
-  $('keys').innerHTML=k.sort((a,b)=>rank[a.kind]-rank[b.kind]||a.i-b.i).map(f=>`<button data-p="${f.i+1}"><b>${esc(label(f.i))}</b><small>better ${esc(f.best[0]?f.best[0].san:'')}</small><span class="tag" style="background:${COL[f.kind]}">${f.kind}</span></button>`).join('');
+  $('keys').innerHTML=k.sort((a,b)=>rank[a.kind]-rank[b.kind]||a.i-b.i).map(f=>`<button data-p="${f.i+1}"><b>${esc(label(f.i))}${f.best[0]?`<small>Could have ${words(f.best[0],0)}</small>`:''}</b><span class="tag" style="background:${COL[f.kind]}">${f.kind}</span></button>`).join('');
   let r='',open=false;G.mv.forEach((m,i)=>{const f=G.info[i],n=G.fens[i].split(' ')[5],b=`<button data-p="${i+1}">${esc(m.san)}${f.kind?` <b style="color:${COL[f.kind]}" title="${f.kind}">●</b>`:''}</button>`;
     if(m.color=='w'||!open){if(open)r+='</div>';r+=`<div><span>${n}.</span>${m.color=='b'?'<span>…</span>':''}`;open=true}r+=b;if(m.color=='b'){r+='</div>';open=false}});
   $('moves').innerHTML=r+(open?'</div>':'');
