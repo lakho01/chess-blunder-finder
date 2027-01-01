@@ -99,7 +99,7 @@ function words(x,form,own=whose(x.color)){
   return s+(x.mate?', checkmate':x.check?', with check':'');
 }
 function cost(a,b,c){const s=c=='w'?1:-1;
-  if(b.mate!=null&&b.mate*s<0)return'Allows mate';if(a.mate!=null)return'A checkmate';
+  if(b.mate!=null&&b.mate*s<0)return'Allows mate';if(a.mate!=null)return'Missed mate';
   const d=Math.abs(+(a.cp/100).toFixed(1)-+(b.cp/100).toFixed(1)).toFixed(1);return d+(d=='1.0'?' pawn':' pawns')}
 function sans(fen,pv){const c=new Chess(fen),o=[];for(const u of pv){const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;o.push({...m,fen:c.fen(),mate:c.in_checkmate(),check:c.in_check()})}return o}
 function judge(g){
