@@ -262,7 +262,8 @@ function goQuiz(k){const{state,x,ev,reply,best,top,hint,shown}=Q;if(Q.k<Q.list.l
   Q.k=k;if(k<Q.list.length&&!Q.saved[k])return ask();Object.assign(Q,{sel:null,promo:null},Q.saved[k]);drawQuiz()}
 const again=()=>{Object.assign(Q,{state:'ask',sel:null,x:null,ev:null,reply:null,promo:null});drawQuiz()};
 const dests=s=>new Chess(G.fens[Q.list[Q.k]]).moves({square:s,verbose:true});
-function settle(ok){const i=Q.list[Q.k];if(ok&&!Q.shown)Q.found.push(i);else Q.missed.push(i)}
+const settled=()=>{const i=Q.list[Q.k];return Q.found.includes(i)||Q.missed.includes(i)};
+function settle(ok){if(settled())return;const i=Q.list[Q.k];if(ok&&!Q.shown)Q.found.push(i);else Q.missed.push(i)}
 async function attempt(from,to,promotion){
   const i=Q.list[Q.k],inf=G.info[i],fen=G.fens[i],opts=dests(from).filter(m=>m.to==to);
   if(!opts.length)return false;
@@ -303,19 +304,19 @@ function drawQuiz(){
   setBar(Q.ev||inf.top);
   const clue=why(i,inf.best,inf.top).clue,tip=Q.hint&&b?`<div class="why"><b>What to look for</b><p>${clue}</p>${Q.hint>1?`<p>The piece to move is your <b>${NAME[b.piece]} on ${b.from}</b>.</p>`:''}</div>`:'';
   const price=cost(inf.top,G.ev[i+1],m.color),paid=price=='Missed mate'?'missed a checkmate':price=='Allows mate'?'let your opponent force checkmate':'cost you '+price;
-  const last=Q.k==n-1,next=btn('next',last?'See your score':'Next one',1);let h=`<div id="count">Mistake ${Q.k+1} of ${n}, found ${Q.found.length}</div>`;
+  const last=Q.k==n-1,next=btn('next',last?'See your score':'Next one',1);const skip=settled()?btn('next',last?'See your score':'Next one'):'';let h=`<div id="count">Mistake ${Q.k+1} of ${n}, found ${Q.found.length}</div>`;
   if(Q.promo)h+=`<h2>Turn the pawn into a…</h2><div class="row">${['q','r','b','n'].map(p=>btn('p'+p,NAME[p][0].toUpperCase()+NAME[p].slice(1))).join('')}</div>`;
-  else if(st=='ask')h+=`<h2>Find a better move</h2><p>You're ${side=='w'?'White':'Black'}. You played <b>${esc(label(i))}</b>, which ${paid}.</p>${tip||'<p>Tap a piece, then the square to move it to. You can drag it too.</p>'}<div class="row">${Q.hint>1?'':btn('hint',Q.hint?'Another hint':'Hint')}${btn('show','Show answer')}${prev}${btn('exit','Stop')}</div>`;
+  else if(st=='ask')h+=`<h2>Find a better move</h2><p>You're ${side=='w'?'White':'Black'}. You played <b>${esc(label(i))}</b>, which ${paid}.</p>${tip||'<p>Tap a piece, then the square to move it to. You can drag it too.</p>'}<div class="row">${Q.hint>1?'':btn('hint',Q.hint?'Another hint':'Hint')}${btn('show','Show answer')}${skip}${prev}${btn('exit','Stop')}</div>`;
   else if(st=='check')h+=`<h2>Checking ${esc(x.san)}…</h2>`;
-  else if(st=='right')h+=`<h2 style="color:var(--good)">${x.mate?'Checkmate!':Q.top?'Correct!':'Good move!'}</h2><p>You ${words(x,1)} (${esc(x.san)}).${!Q.top&&b?` ${short(Q.ev)==short(Q.best)?"It's as good as the engine's own pick, which was to":'The engine slightly prefers to'} ${words(b,1)} (${esc(b.san)}).`:''}</p><p>Score: <b>${short(Q.ev)}</b>, instead of ${short(G.ev[i+1])} in your game.</p>${whyBox(Q.top?why(i,x.mate?[x]:inf.best,inf.top):why(i,[x,...sans(x.fen,Q.ev.pv)],Q.ev))}<div class="row">${next}${prev}${btn('exit','Stop')}</div>`;
-  else if(st=='shown')h+=`<h2>${esc(b.san)}</h2><p>You could have <b style="color:var(--good)">${words(b,0)}</b>.</p>${whyBox(why(i,inf.best,inf.top))}<p>Score: <b>${short(inf.top)}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${prev}${btn('exit','Stop')}</div>`;
-  else h+=`<h2 style="color:var(--bad)">${x.san==m.san?"That's what you played":'Not quite'}</h2><p>${flaw(x,Q.reply,Q.ev)}</p>${tip}${Q.ev?`<p style="color:var(--soft);font-size:14px">Score: ${short(Q.ev)}. The best move gets ${short(Q.best)}.</p>`:''}<div class="row">${btn('again','Try again',1)}${btn('show','Show answer')}${prev}${btn('exit','Stop')}</div>`;
+  else if(st=='right')h+=`<h2 style="color:var(--good)">${x.mate?'Checkmate!':Q.top?'Correct!':'Good move!'}</h2><p>You ${words(x,1)} (${esc(x.san)}).${!Q.top&&b?` ${short(Q.ev)==short(Q.best)?"It's as good as the engine's own pick, which was to":'The engine slightly prefers to'} ${words(b,1)} (${esc(b.san)}).`:''}</p><p>Score: <b>${short(Q.ev)}</b>, instead of ${short(G.ev[i+1])} in your game.</p>${whyBox(Q.top?why(i,x.mate?[x]:inf.best,inf.top):why(i,[x,...sans(x.fen,Q.ev.pv)],Q.ev))}<div class="row">${next}${btn('reset','Reset')}${prev}${btn('exit','Stop')}</div>`;
+  else if(st=='shown')h+=`<h2>${esc(b.san)}</h2><p>You could have <b style="color:var(--good)">${words(b,0)}</b>.</p>${whyBox(why(i,inf.best,inf.top))}<p>Score: <b>${short(inf.top)}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${btn('reset','Reset')}${prev}${btn('exit','Stop')}</div>`;
+  else h+=`<h2 style="color:var(--bad)">${x.san==m.san?"That's what you played":'Not quite'}</h2><p>${flaw(x,Q.reply,Q.ev)}</p>${tip}${Q.ev?`<p style="color:var(--soft);font-size:14px">Score: ${short(Q.ev)}. The best move gets ${short(Q.best)}.</p>`:''}<div class="row">${btn('again','Try again',1)}${btn('show','Show answer')}${skip}${prev}${btn('exit','Stop')}</div>`;
   box.innerHTML=h}
 $('retry').onclick=()=>startQuiz(retryList());
 $('quiz').onclick=e=>{const a=e.target.closest('[data-q]')?.dataset.q;if(!a||!Q)return;
   if(a=='hint'){Q.hint++;Q.sel=null;drawQuiz()}
   else if(a=='show'){const b=G.info[Q.list[Q.k]].best[0];Q.shown=true;Q.x=b;Q.ev=null;Q.sel=null;Q.state='shown';settle(false);drawQuiz()}
-  else if(a=='again')again();else if(a=='next')goQuiz(Q.k+1);else if(a=='prev')goQuiz(Q.k-1)
+  else if(a=='again')again();else if(a=='reset')ask();else if(a=='next')goQuiz(Q.k+1);else if(a=='prev')goQuiz(Q.k-1)
   else if(a=='missed')startQuiz(Q.missed.slice());else if(a=='all')startQuiz(Q.list);
   else if(a=='exit'){const i=Q.list[Math.min(Q.k,Q.list.length-1)];endQuiz();to(i+1)}
   else if(a[0]=='p')attempt(...Q.promo,a[1])};
