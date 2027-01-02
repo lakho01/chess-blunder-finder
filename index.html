@@ -146,8 +146,17 @@ function why(i,pv,ev){
   if(hang&&VAL[hang.captured]>=3){after.move(hang);const back=grabs(after).sort((a,b)=>b.g-a.g)[0];after.undo();
     if(back&&back.g>=VAL[hang.captured]){add(`If ${O} take ${own} ${NAME[hang.captured]} (${hang.san}), ${s} can take ${opp} ${NAME[back.captured]} (${back.san}).`);
       if(hang.to!=x.to)clue=`Your ${NAME[hang.captured]} on ${hang.to} is under attack, but you don't have to move it. You can hit back at their ${NAME[back.captured]} instead.`}}
+  // king moves: squares their bishop can't reach, checks that stop working, pieces the king still guards
+  const r=G.info[i].reply[0],gm=G.mv[i],tone=q=>(q.charCodeAt()+ +q[1])%2?'light':'dark',sqs=[...'abcdefgh'].flatMap(f=>[1,2,3,4,5,6,7,8].map(n=>f+n));
+  if(x.piece=='k'&&!/[kq]/.test(x.flags)&&gm.piece=='k'&&gm.to!=x.to&&r&&r.check&&r.piece=='b'){
+    const bs=sqs.filter(q=>{const p=after.get(q);return p&&p.type=='b'&&p.color!=c});
+    if(bs.length==1&&tone(bs[0])!=tone(x.to)&&tone(bs[0])==tone(gm.to))add(`${me?'Their':'Your'} bishop only moves on ${tone(bs[0])} squares, and ${x.to} is a ${tone(x.to)} square, so it can never check ${own} king there.`,`Their bishop only moves on ${tone(bs[0])} squares. Put your king where it can never check you.`)}
+  else if(start.in_check()&&!x.check&&r&&r.check&&!r.mate){const m=replies.find(m=>m.from==r.from&&m.to==r.to);
+    if(!m||!/[+#]/.test(m.san))add(`After ${x.san}, ${O} no longer have the check ${r.san}.`,`You're in check. Find a way out that doesn't allow another check straight away.`)}
+  if(start.in_check()){const g=replies.filter(m=>m.captured&&VAL[m.captured]>=3&&m.to!=x.to).find(m=>{if(gain(after,m)>0)return false;after.move(m);const by=after.moves({verbose:true}).filter(z=>z.to==m.to&&z.captured);after.undo();return by.length&&by.every(z=>z.from==x.to)});
+    if(g)add(`${me?'Your':'Their'} ${NAME[x.piece]} protects ${own} ${NAME[g.captured]} on ${g.to}, so ${O} can't take it for free.`,`Get out of check and keep your ${NAME[g.captured]} on ${g.to} protected.`)}
   // the check or capture that punished the move in the game, if this move rules it out
-  const r=G.info[i].reply[0],now=pass(fen);
+  const now=pass(fen);
   if(r&&!r.mate&&(r.check||r.captured)&&!x.check&&now&&now.moves({verbose:true}).some(m=>m.from==r.from&&m.to==r.to&&m.captured==r.captured)){
     const m=replies.find(m=>m.from==r.from&&m.to==r.to);
     if(!m||gain(after,m)<0)add(`It stops ${r.san}, which was ${me?'their':'your'} best answer to ${G.mv[i].san}.`,`Your opponent would like to play ${r.san}. Find a move that stops it.`)}
@@ -167,12 +176,12 @@ function why(i,pv,ev){
 const whyBox=w=>w.length?`<div class="why"><b>Why it's better</b>${w.map(x=>`<p>${x}</p>`).join('')}</div>`:'';
 function cost(a,b,c){const s=c=='w'?1:-1;
   if(b.mate!=null&&b.mate*s<0)return'Allows mate';if(a.mate!=null)return'Missed mate';
-  const d=Math.abs(+(a.cp/100).toFixed(1)-+(b.cp/100).toFixed(1)).toFixed(1);return d+(d=='1.0'?' pawn':' pawns')}
+  const d=Math.abs(+(a.cp/100).toFixed(1)-+(b.cp/100).toFixed(1)).toFixed(1);return d>=20?'20+ pawns':d+(d=='1.0'?' pawn':' pawns')}
 function sans(fen,pv){const c=new Chess(fen),o=[];for(const u of pv){const m=c.move({from:u.slice(0,2),to:u.slice(2,4),promotion:u[4]});if(!m)break;o.push({...m,fen:c.fen(),mate:c.in_checkmate(),check:c.in_check()})}return o}
 function judge(g){
   g.info=g.mv.map((m,i)=>{
     const a=g.ev[i],b=g.ev[i+1],s=m.color=='w'?1:-1,P=e=>s>0?win(e):100-win(e),top=g.alt&&g.alt[i]||a;
-    const best=sans(g.fens[i],a.pv),reply=sans(g.fens[i+1],b.pv);
+    const best=sans(g.fens[i],a.pv.slice(0,8)),reply=sans(g.fens[i+1],b.pv);
     const same=best[0]&&best[0].san==m.san,raw=same?0:Math.max(0,P(top)-P(b)),drop=+g.fens[i].split(' ')[5]<=3&&raw<20?0:raw;
     const had=a.mate!=null&&a.mate*s>0&&a.mate*s<=3,has=b.mate!=null&&(b.over||b.mate*s>0);
     const kind=same?'':had&&!has?'Missed mate':drop>=20?'Blunder':drop>=10?'Mistake':drop>=5?'Inaccuracy':'';
@@ -222,7 +231,7 @@ function say(inf,m){
   if(!inf.kind)h+=`<p>${inf.same?"This is the engine's top choice.":'A fine move. It changes very little.'}</p><p style="color:var(--soft);font-size:14px">${G.ev[ply].over?'Checkmate. The game is over.':`Score: ${short(G.ev[ply])} (plus means you're ahead)`}</p>`;
   else{const b=inf.best[0],r=inf.reply[0];
     if(b)h+=`<p>${who} could have <b style="color:var(--good)">${words(b,0)}</b> (${esc(b.san)}).</p>`+whyBox(why(ply-1,inf.best,inf.top));
-    if(r)h+=`<p>After ${esc(m.san)}, ${me?'your opponent':'you'} can <b>${words(r,1)}</b> (${esc(r.san)}). ${r.mate?'':trade(G.fens[ply],r,m)}</p>`;
+    if(r)h+=`<p>After ${esc(m.san)}, ${me?'your opponent':'you'} can <b>${words(r,1)}</b> (${esc(r.san)}). ${r.mate?'':trade(G.fens[ply],r,m)} ${fate(G.fens[ply-1],inf.reply,m.color)}</p>`;
     h+=`<div class="cmp"><div style="--c:${COL[inf.kind]}"><span>${poss} move</span><b>${short(G.ev[ply])}</b></div><div style="--c:#18b879"><span>Better move</span><b>${short(inf.top)}</b></div><div style="--c:transparent"><span>Cost</span><b>${cost(inf.top,G.ev[ply],m.color)}</b></div></div>`;
     h+=`<p style="color:var(--soft);font-size:14px">Plus means you're ahead, counted in pawns. ${poss} win chance went from ${Math.round(inf.before)}% to ${Math.round(inf.after)}%.</p>`}
   if(inf.kind&&inf.best.length){const x=inf.best[line];
@@ -253,13 +262,14 @@ function lists(){
 // Retry mode: the position before each mistake, and you look for a better move
 const retryList=()=>{const k=G.info.map((f,i)=>({k:f.kind,i})).filter(f=>f.k&&G.mv[f.i].color==side),big=k.filter(f=>f.k!='Inaccuracy');return(big.length?big:k).map(f=>f.i)};
 function startQuiz(list){if(!list.length)return;endCoach();Q={list,k:0,found:[],missed:[],saved:{}};flip=side=='b';$('review').classList.add('retry');$('quiz').hidden=false;
-  coach=spawn(wasmOK?'stockfish-wasm.js':'stockfish.js',15000).catch(()=>spawn('stockfish.js',30000));coach.catch(()=>{});ask();scrollTo(0,0)}
+  hire();ask();scrollTo(0,0)}
+function hire(){coach=spawn(wasmOK?'stockfish-wasm.js':'stockfish.js',15000).catch(()=>spawn('stockfish.js',30000));coach.catch(()=>{})}
 function endCoach(){const c=coach;coach=null;if(c)c.then(w=>w.terminate(),()=>{})}
 function endQuiz(){if(!Q)return;endCoach();Q=null;$('review').classList.remove('retry');$('quiz').hidden=true}
-function ask(){Object.assign(Q,{state:'ask',sel:null,x:null,ev:null,reply:null,best:null,top:false,hint:0,shown:false,promo:null});drawQuiz()}
+function ask(){Object.assign(Q,{state:'ask',sel:null,x:null,ev:null,reply:null,line:[],step:-1,best:null,top:false,hint:0,shown:false,promo:null});drawQuiz()}
 // move between mistakes, keeping what was tried on each one
-function goQuiz(k){const{state,x,ev,reply,best,top,hint,shown}=Q;if(Q.k<Q.list.length)Q.saved[Q.k]={state,x,ev,reply,best,top,hint,shown};
-  Q.k=k;if(k<Q.list.length&&!Q.saved[k])return ask();Object.assign(Q,{sel:null,promo:null},Q.saved[k]);drawQuiz()}
+function goQuiz(k){const{state,x,ev,reply,line,best,top,hint,shown}=Q;if(Q.k<Q.list.length)Q.saved[Q.k]={state,x,ev,reply,line,best,top,hint,shown};
+  Q.k=k;if(k<Q.list.length&&!Q.saved[k])return ask();Object.assign(Q,{sel:null,promo:null,step:-1},Q.saved[k]);drawQuiz()}
 const again=()=>{Object.assign(Q,{state:'ask',sel:null,x:null,ev:null,reply:null,promo:null});drawQuiz()};
 const dests=s=>new Chess(G.fens[Q.list[Q.k]]).moves({square:s,verbose:true});
 const settled=()=>{const i=Q.list[Q.k];return Q.found.includes(i)||Q.missed.includes(i)};
@@ -269,10 +279,10 @@ async function attempt(from,to,promotion){
   if(!opts.length)return false;
   if(opts[0].promotion&&!promotion){Q.promo=[from,to];Q.sel=null;drawQuiz();return true}
   const x=sans(fen,[from+to+(promotion||'')])[0],b=inf.best[0],me=Q;
-  Object.assign(Q,{x,sel:null,promo:null,ev:null,reply:null});
+  Object.assign(Q,{x,sel:null,promo:null,ev:null,reply:null,line:[],step:-1});
   if(x.mate||b&&x.san==b.san){Q.ev=x.mate?{mate:x.color=='w'?1:-1,over:true}:inf.top;Q.state='right';Q.top=true;settle(true);drawQuiz();return true}
   const miss=()=>{Q.state='wrong';Q.hint=Math.min(2,Q.hint+1);drawQuiz();return true};
-  if(x.san==G.mv[i].san){Q.ev=G.ev[i+1];Q.best=inf.top;Q.reply=inf.reply[0];return miss()}
+  if(x.san==G.mv[i].san){Q.ev=G.ev[i+1];Q.best=inf.top;Q.line=inf.reply;Q.reply=Q.line[0];return miss()}
   Q.state='check';drawQuiz();
   const s=x.color=='w'?1:-1,P=e=>s>0?win(e):100-win(e),live=()=>Q==me&&Q.x==x,d=G.depth||13;
   let ev=null,best=inf.top;
@@ -280,24 +290,43 @@ async function attempt(from,to,promotion){
     // close call: look deeper at both moves before saying no
     const gap=P(best)-P(ev);if(b&&!inf.mateIn&&gap>=5&&gap<25){const e2=await evalFen(w,x.fen,d+3);if(!live())return true;const b2=await evalFen(w,b.fen,d+3);ev=e2;best=b2}}catch{}
   if(!live())return true;
-  if(!ev){Q.ev=null;return miss()}
-  Q.ev=ev;Q.best=best;Q.reply=sans(x.fen,ev.pv)[0];Q.top=false;
+  // the engine didn't answer: start a new one and don't call the move wrong
+  if(!ev){endCoach();hire();Q.state='wrong';drawQuiz();return true}
+  Q.ev=ev;Q.best=best;Q.line=sans(x.fen,ev.pv);Q.reply=Q.line[0];Q.top=false;
   if(P(best)-P(ev)<5&&(!inf.mateIn||ev.mate*s>0)){Q.state='right';settle(true);drawQuiz();return true}
   return miss()}
 // what went wrong with a try. loud: the reply is worth drawing on the board
+// the point in the engine's line where the other side comes out ahead for good, or null. base: the position before the move
+function downfall(base,line,col){
+  const from=matter(base,col),n=line.length;if(!n)return null;
+  for(let k=0;k<n;k++){const z=line[k];if(z.color==col||!z.captured||matter(z.fen,col)>=from)continue;
+    if(line.slice(k+1).some(y=>matter(y.fen,col)>=from))continue;
+    if(k==n-1&&swap(new Chess(z.fen),z.to)>0)return null;
+    const lost=from-matter(z.fen,col),seq=line.slice(0,k+1);
+    // a first capture that nothing can answer is already explained
+    if(k<2||line[0].captured&&matter(line[0].fen,col)<from&&!seq.slice(1).some(y=>y.color==col&&y.to==line[0].to&&y.captured)||lost<2&&k>4)return null;
+    return{k,z,lost,clean:seq.filter(y=>y.captured).length==1&&lost==VAL[z.captured],checks:k>=4&&seq.slice(0,-1).filter(y=>y.color!=col).every(y=>y.check)}}
+  return null}
+function fate(base,line,col){const d=downfall(base,line,col);if(!d)return'';
+  const me=col==side,own=me?'your':'their',mv=line.slice(0,d.k+1).map(z=>esc(z.san)).join(', ');
+  return !d.clean?`After the captures that follow, ${me?'you':'they'} end up ${GAIN[d.lost]||`about ${d.lost} pawns`} worse off: ${mv}.`
+    :d.checks?`${me?'They':'You'} keep giving check until ${me?'they':'you'} can take ${own} ${NAME[d.z.captured]}: ${mv}.`:`That ends up losing ${own} ${NAME[d.z.captured]}: ${mv}.`}
 const loud=r=>r&&(r.mate||r.captured||r.check);
-function flaw(x,r,ev){const n=esc(x.san),s=x.color=='w'?1:-1;
-  if(!ev)return"The engine couldn't check that move, but it isn't the best one.";
-  if(loud(r))return`After ${n}, your opponent can <b>${words(r,1)}</b> (${esc(r.san)}). ${r.mate?'':trade(x.fen,r,x)}`;
+function flaw(x,line,ev){const r=line[0],f=fate(G.fens[Q.list[Q.k]],line,x.color), n=esc(x.san),s=x.color=='w'?1:-1;
+  if(!ev)return`The engine didn't load, so ${n} wasn't checked. Try it again, and check your connection if this keeps happening.`;
+  if(loud(r))return`After ${n}, your opponent can <b>${words(r,1)}</b> (${esc(r.san)}). ${r.mate?'':trade(x.fen,r,x)}${f?' '+f:''}`;
   if(ev.mate!=null&&ev.mate*s<0)return`${n} lets your opponent force checkmate.`;
+  if(f)return`After ${n}, your opponent can <b>${words(r,1)}</b> (${esc(r.san)}). ${f}`;
   return grabs(new Chess(x.fen)).length?`${n} leaves your opponent with the better chances.`:`${n} doesn't lose anything straight away, but there's a stronger move.`}
 function drawQuiz(){
   const box=$('quiz'),n=Q.list.length,btn=(a,t,main)=>`<button data-q="${a}"${main?' class="main"':''}>${t}</button>`;
   if(Q.k>=n){const f=Q.found.length,p=G.fens.length-1;paint(new Chess(G.fens[p]),{});setBar(G.ev[p]);
     box.innerHTML=`<h2>You found ${f} of ${n}</h2><p>${f==n?'You fixed every one. Nice work.':'Going over the ones you missed is the best practice.'}</p><div class="row">${Q.missed.length?btn('missed',`Retry the ${Q.missed.length} you missed`,1):btn('all','Go again',1)}${btn('prev','Previous')}${btn('exit','Back to review')}</div>`;return}
-  const i=Q.list[Q.k],inf=G.info[i],m=G.mv[i],b=inf.best[0],x=Q.x,st=Q.state,prev=Q.k?btn('prev','Previous'):'',c=new Chess(x?x.fen:G.fens[i]);
+  const i=Q.list[Q.k],inf=G.info[i],m=G.mv[i],b=inf.best[0],x=Q.x,st=Q.state,prev=Q.k?btn('prev','Previous'):'';
+  const fall=st=='wrong'&&x?downfall(G.fens[i],Q.line,x.color):null,path=fall?Q.line.slice(0,fall.k+1):[],now=path[Q.step],c=new Chess(now?now.fen:x?x.fen:G.fens[i]);
   const o={sel:Q.sel};
-  if(x){o.hl=[x.from,x.to];o.col=st=='right'||st=='shown'?'#18b879':st=='wrong'?'#ff6f5c':'#ffe873';if(st=='wrong'&&loud(Q.reply))o.arrows=arrow(Q.reply.from,Q.reply.to,COL.Blunder)}
+  if(now){o.hl=[now.from,now.to];o.col=now.color==side?'#ffe873':'#ff6f5c'}
+  else if(x){o.hl=[x.from,x.to];o.col=st=='right'||st=='shown'?'#18b879':st=='wrong'?'#ff6f5c':'#ffe873';if(st=='wrong'&&loud(Q.reply))o.arrows=arrow(Q.reply.from,Q.reply.to,COL.Blunder)}
   else if(Q.sel)o.dots=dests(Q.sel).map(d=>d.to);
   else if(Q.hint>1&&b){o.hl=[b.from];o.col='#18b879'}
   paint(c,o);$('board').setAttribute('aria-label',`Position before ${label(i)}. Tap a piece, then a square.`);
@@ -310,11 +339,12 @@ function drawQuiz(){
   else if(st=='check')h+=`<h2>Checking ${esc(x.san)}…</h2>`;
   else if(st=='right')h+=`<h2 style="color:var(--good)">${x.mate?'Checkmate!':Q.top?'Correct!':'Good move!'}</h2><p>You ${words(x,1)} (${esc(x.san)}).${!Q.top&&b?` ${short(Q.ev)==short(Q.best)?"It's as good as the engine's own pick, which was to":'The engine slightly prefers to'} ${words(b,1)} (${esc(b.san)}).`:''}</p><p>Score: <b>${short(Q.ev)}</b>, instead of ${short(G.ev[i+1])} in your game.</p>${whyBox(Q.top?why(i,x.mate?[x]:inf.best,inf.top):why(i,[x,...sans(x.fen,Q.ev.pv)],Q.ev))}<div class="row">${next}${btn('reset','Reset')}${prev}${btn('exit','Stop')}</div>`;
   else if(st=='shown')h+=`<h2>${esc(b.san)}</h2><p>You could have <b style="color:var(--good)">${words(b,0)}</b>.</p>${whyBox(why(i,inf.best,inf.top))}<p>Score: <b>${short(inf.top)}</b>, instead of ${short(G.ev[i+1])} in your game.</p><div class="row">${next}${btn('reset','Reset')}${prev}${btn('exit','Stop')}</div>`;
-  else h+=`<h2 style="color:var(--bad)">${x.san==m.san?"That's what you played":'Not quite'}</h2><p>${flaw(x,Q.reply,Q.ev)}</p>${tip}${Q.ev?`<p style="color:var(--soft);font-size:14px">Score: ${short(Q.ev)}. The best move gets ${short(Q.best)}.</p>`:''}<div class="row">${btn('again','Try again',1)}${btn('show','Show answer')}${skip}${prev}${btn('exit','Stop')}</div>`;
+  else h+=`<h2 style="color:var(--bad)">${x.san==m.san?"That's what you played":Q.ev?'Not quite':'Not checked'}</h2><p>${flaw(x,Q.line,Q.ev)}</p>${path.length>1?`<div>Tap to see it happen:</div><div class="line">${path.map((z,k)=>`<button data-q="s${k}"${k==Q.step?' class="on"':''}>${esc(z.san)}</button>`).join('')}</div>${now?`<p>${now.color==side?'You':'Your opponent'} ${words(now,now.color==side?1:2)}.</p>`:''}`:''}${tip}${Q.ev?`<p style="color:var(--soft);font-size:14px">Score: ${short(Q.ev)}. The best move gets ${short(Q.best)}.</p>`:''}<div class="row">${btn('again','Try again',1)}${btn('show','Show answer')}${skip}${prev}${btn('exit','Stop')}</div>`;
   box.innerHTML=h}
 $('retry').onclick=()=>startQuiz(retryList());
 $('quiz').onclick=e=>{const a=e.target.closest('[data-q]')?.dataset.q;if(!a||!Q)return;
   if(a=='hint'){Q.hint++;Q.sel=null;drawQuiz()}
+  else if(/^s\d+$/.test(a)){Q.step=Q.step==+a.slice(1)?-1:+a.slice(1);drawQuiz()}
   else if(a=='show'){const b=G.info[Q.list[Q.k]].best[0];Q.shown=true;Q.x=b;Q.ev=null;Q.sel=null;Q.state='shown';settle(false);drawQuiz()}
   else if(a=='again')again();else if(a=='reset')ask();else if(a=='next')goQuiz(Q.k+1);else if(a=='prev')goQuiz(Q.k-1)
   else if(a=='missed')startQuiz(Q.missed.slice());else if(a=='all')startQuiz(Q.list);
@@ -354,7 +384,7 @@ function evalFen(w,fen,depth){const c=new Chess(fen),wh=fen.split(' ')[1]=='w'?1
   if(c.in_stalemate()||c.insufficient_material())return Promise.resolve({cp:0,mate:null,pv:[]});
   return new Promise((ok,no)=>{let r={cp:0,mate:null,pv:[]};w.onerror=()=>{stop();no(Error('The engine stopped. Try again with Quick analysis.'))};
     w.onmessage=e=>{const s=String(e.data);if(s.startsWith('bestmove'))return ok(r);
-      const m=s.match(/ score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);if(m&&!/ (lower|upper)bound/.test(s))r={cp:m[1]=='cp'?m[2]*wh:null,mate:m[1]=='mate'?m[2]*wh:null,pv:m[3].trim().split(/\s+/).slice(0,8)}};
+      const m=s.match(/ score (cp|mate) (-?\d+)(?! (?:lower|upper)bound).*? pv (.+)/);if(m&&!/ (lower|upper)bound/.test(s))r={cp:m[1]=='cp'?m[2]*wh:null,mate:m[1]=='mate'?m[2]*wh:null,pv:m[3].trim().split(/\s+/).slice(0,12)}};
     w.postMessage('ucinewgame');w.postMessage('position fen '+fen);w.postMessage(`go depth ${depth} movetime 8000`)})}
 const busy=b=>{$('go').disabled=b;$('close').hidden=!b;$('prog').hidden=!b;$('prog').value=0};
 const view=on=>{$('review').hidden=!on;$('home').hidden=on;$('open').hidden=!on;if(!on){$('names').textContent='Chess blunder viewer';$('meta').textContent=''}};
@@ -369,7 +399,7 @@ async function analyse(){
     // second look at every flagged move, so both moves get the same search
     g.alt={};judge(g);const todo=g.info.map((f,i)=>f.kind&&g.ev[i].mate==null&&f.best[0]?i:-1).filter(i=>i>=0);q=0;done=0;
     await Promise.all(ws.map(async w=>{while(q<todo.length&&my==job){const i=todo[q++],e=await evalFen(w,g.info[i].best[0].fen,d);if(my!=job)return;g.alt[i]=e;done++;$('err').textContent=`Double-checking ${done} of ${todo.length} mistakes`;$('prog').value=done/todo.length}}));
-    if(my!=job)return;store.set('cbv-last',JSON.stringify({pgn:$('pgn').value,ev:g.ev,alt:g.alt,depth:d}));$('last').hidden=false;$('err').textContent='';view(true);show(g);scrollTo(0,0)}
+    if(my!=job)return;store.set('cbv-last',JSON.stringify({pgn:$('pgn').value,ev:g.ev,alt:g.alt,depth:d,v:2}));$('last').hidden=false;$('err').textContent='';view(true);show(g);scrollTo(0,0)}
   catch(e){if(my==job)$('err').textContent=e.message}
   finally{if(my==job)busy(false)}
 }
@@ -383,7 +413,7 @@ $('graph').onclick=e=>{const r=$('graph').getBoundingClientRect();to(Math.round(
 document.addEventListener('keydown',e=>{if(Q||$('review').hidden||/TEXTAREA|SELECT|INPUT/.test(e.target.tagName))return;if(e.key=='ArrowLeft'){e.preventDefault();to(ply-1)}if(e.key=='ArrowRight'){e.preventDefault();to(ply+1)}});
 const load=s=>{const g=parse(s.pgn);if(!s.ev||s.ev.length!=g.fens.length)throw 0;g.ev=s.ev;g.alt=s.alt;g.depth=s.depth;show(g)};
 $('last').hidden=!store.get('cbv-last');
-$('last').onclick=()=>{try{const s=JSON.parse(store.get('cbv-last'));if(!s.alt){$('pgn').value=s.pgn;analyse();return}load(s);view(true)}catch{$('last').hidden=true;$('err').textContent="The last game couldn't be reopened. Paste it again."}};
+$('last').onclick=()=>{try{const s=JSON.parse(store.get('cbv-last'));if(!s.alt||s.v!=2){$('pgn').value=s.pgn;analyse();return}load(s);view(true)}catch{$('last').hidden=true;$('err').textContent="The last game couldn't be reopened. Paste it again."}};
 const boot=d=>{homeBoard();view(false);if(d&&d.text)$('pgn').value=d.text};
 const hot=window.claude?.hot;hot?.snapshot?.(()=>({text:$('pgn').value}));
 hot?.ready?hot.ready(boot):boot(hot?.data);

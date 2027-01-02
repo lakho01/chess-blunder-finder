@@ -6,7 +6,7 @@ Paste a PGN and see your blunders on a board, with what you could have played in
 - Click the suggested moves to watch the better line on the board.
 - Plain-words advice, such as "You could have taken the rook on b7 with your bishop".
 - Scores on the evaluation bar: yours, and in green what the better move would have given.
-- Retry your mistakes: get the position back before each one and find the better move yourself. The engine checks every try, and a wrong try gives you a clue about what to look for.
+- Retry your mistakes: get the position back before each one and find the better move yourself. The engine checks every try, and a wrong try gives you a clue about what to look for and lets you step through how it loses material.
 - Says why the better move is better: threats, free pieces, trades, forced king moves and pieces it saves.
 - Accuracy score for each player, estimated from the engine's evaluations.
 - Win chance graph, mistake list and full move list.
